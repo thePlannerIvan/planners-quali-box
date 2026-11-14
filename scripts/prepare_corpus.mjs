@@ -167,14 +167,41 @@ const sources = datasets.map(dataset => {
     conflicts: [], notes: '',
   };
 });
+// 盲区：coverage 不是 full 就必须逐条声明，缺一条就不写盘。
+// 过去这里恒写空数组，一路「成功」到 validate_run 才红，人为了过关把状态改回 full —— 正好反了。
+const declaredBlindSpots = Array.isArray(config.blind_spots) ? config.blind_spots : [];
+const blindSpots = [];
+const missingBlindSpots = [];
+for (const source of sources) {
+  if (source.coverage.status === 'full') continue;
+  const hit = declaredBlindSpots.find(entry => entry && (
+    entry.source_id === source.source_id
+    || entry.dataset === source.origin.path
+    || entry.input === source.origin.path));
+  if (!hit || !String(hit.reason || '').trim()) {
+    missingBlindSpots.push(source.origin.path);
+    continue;
+  }
+  blindSpots.push({
+    source_id: source.source_id,
+    reason: String(hit.reason).trim(),
+    ...(hit.impact_if_incomplete ? { impact_if_incomplete: String(hit.impact_if_incomplete) } : {}),
+  });
+}
+if (missingBlindSpots.length) {
+  console.error('这些来源的 coverage 不是 full，必须在 corpus-config.json 的 blind_spots 里逐条写 reason：');
+  for (const item of missingBlindSpots) console.error(`  - ${item}`);
+  console.error('写法：{"blind_spots": [{"dataset": "<原文件路径>", "reason": "没读到什么、为什么", "impact_if_incomplete": "会让哪些判断不成立"}]}');
+  console.error('source-index.json 未写盘。');
+  process.exit(1);
+}
 const sourceIndex = {
   contract_version: 'source-index/2.0.0',
   source_root: path.relative(outputDir, cwd) || '.',
   index_sha256: null,
   sources,
-  blind_spots: [],
+  blind_spots: blindSpots,
 };
 fs.writeFileSync(path.join(outputDir, 'source-index.json'), JSON.stringify(sourceIndex, null, 2) + '\n');
-const needsBlindSpots = sources.filter(source => source.coverage.status !== 'full').map(source => source.source_id);
 console.log(`Prepared ${normalized.length} records across ${datasets.length} datasets in ${outputDir}`);
-console.log(`Wrote source-index.json (${sources.length} sources)${needsBlindSpots.length ? `; 这些来源不是 full，按契约要在 blind_spots 里各有一条：${needsBlindSpots.join(', ')}` : ''}`);
+console.log(`Wrote source-index.json (${sources.length} sources, ${blindSpots.length} blind spots)`);

@@ -13,7 +13,7 @@
 | `validate_run.mjs` | 最终一次检查证据与主张 schema、规范化语料回源、数字账本、报告存在性与 HTML 机械契约 | 不判断洞察深度，不调用视觉模型，不重跑分析 |
 | `review_report.mjs` | Validator 通过后，用一次浏览器会话生成桌面、移动端、打印与 DOM 审计产物 | 不替代语义审阅；没有明确异常时不重复截图 |
 
-`corpus-config.json` 是当次输入映射，只保留数据集 ID、路径、格式、记录路径、原文/定位/身份/语境字段。JSON 默认要求 `locator_fields`；确实无逻辑 ID 时才显式允许 `allow_positional_locator: true`。它的消费者是 `prepare_corpus.mjs`；不要把方法标签、结论或临时思考写进配置。
+`corpus-config.json` 是当次输入映射，只保留数据集 ID、路径、格式、记录路径、原文/定位/身份/语境字段。JSON 默认要求 `locator_fields`；确实无逻辑 ID 时才显式允许 `allow_positional_locator: true`。它的消费者是 `prepare_corpus.mjs`；不要把方法标签、结论或临时思考写进配置。`coverage_status` 不是 full 的数据集，必须在同一份配置的 `blind_spots` 里逐条写 `{dataset, reason, impact_if_incomplete}` —— 缺一条生成器当场失败、不写 `source-index.json`，不会拖到最后的 `validate_run` 才红。
 
 `metrics-ledger.json` 是 `validate_run.mjs` 消费的数字账本。当报告没有数字主张时可不生成；一旦出现比例、计数排序或“多数/最大”类表述，必须生成。每项用 `report_tokens` 列出 Markdown 和 HTML 中都应出现的最短数字字面，例如 `49/525` 和 `9%`；不要放整段文字。
 
