@@ -9,6 +9,14 @@
 
 ---
 
+<p align="center">
+  <img src="assets/showcase/quali-report.png" alt="Planners Quali Box 离线单文件咨询报告实景：核心洞察、原话编号锚点与反证边界" width="100%" />
+</p>
+
+<p align="center">
+  <em>每条结论绑定原话编号锚点与反证边界，输出断网可双击打开的单文件咨询报告</em>
+</p>
+
 ## 一句话看懂：它帮你做什么
 
 当你手上有几百条小红书笔记、电商评价、用户访谈记录或问卷开放题时，普通对话很容易“先射箭后画靶”——挑几句好听的原话凑结论，却不告诉你样本有多少、反例在哪里、哪些结论其实没有依据。
@@ -17,21 +25,15 @@
 
 ```text
 你的原话材料（CSV / XLSX / JSON / Markdown / TXT）
-  → 1. 自动体检数据结构与覆盖盲区，推荐主方法与辅助视角
-  → 2. 暂停等你确认方案（CP0：未批准不开始正式编码与出图）
+  → 1. 自动体检数据结构与覆盖盲区，为你匹配最合适的主分析方法
+  → 2. 暂停向你亮明方案并等你确认（未批准绝不进入正式编码与出图）
   → 3. 规范化编号 + 小样本校准 + 反向找反例审计
-  → 交付：可追溯的 Markdown 报告 + 断网可双击打开的单文件 HTML 报告
+  → 4. 交付：可追溯的 Markdown 报告 + 断网可双击打开的单文件 HTML 报告
 ```
 
-**所属生态位（独立研究入口）**：常作为方案前期的研究底座，把确认后的消费者洞察传给 [Planners Proposal System](https://github.com/thePlannerIvan/Planners-Proposal-System) 或 [Planners Bypage](https://github.com/thePlannerIvan/planners-bypage)；也可完全单独使用，直接交付研究报告。
+- **8 种内置经典定性路线，不用自己背术语**：你只需把材料和想解决的业务问题丢给它，它会自动按“问题 × 证据条件”匹配路线（必要时最多叠加辅助视角），且绝不把不同理论揉成糊涂总分：
 
----
-
-## 8 种内置分析路线，你想解决什么问题？
-
-你不需要提前背专业术语，直接把材料和业务问题丢给它，它会根据**问题 × 数据条件**自动推荐最合适的一条路线（如有需要最多叠加 2 个辅助视角），且不会把不同理论强行揉成糊涂总分：
-
-| 你手头的业务问题 | 它会为你匹配的路线 | 你能拿到的视觉化交付重点 |
+| 你手头的业务问题 | 它会为你匹配的路线 | 你能拿到的交付重点 |
 | --- | --- | --- |
 | 消费者到底在说什么，有哪些真实共鸣洞察 | 消费者洞察（Ogilvy 洞察结构） | 事实 / 张力 / 真实动机拆解与原话锚点 |
 | 大家对我们和竞品到底有什么情感投射与人格印象 | 情感定位与人格投射（NeedScope） | 需求与情绪象限、品牌人格光谱分布 |
@@ -42,99 +44,69 @@
 | 用户把品牌当朋友、工具还是崇拜对象 | 品牌关系质量模型 | 关系类型、信任裂痕与高风险流失信号 |
 | 小圈层或粉丝群体怎么形成暗语、仪式与归属感 | 品牌社群与数字民族志 | 社群角色、黑话词典与内部价值秩序 |
 
-每种方法都有专属视觉样式与报告骨架，报告里只放能回到原话编号（`source_id`）的结论，**明确写出“有多少样本支撑、哪里有相反声音、哪里根本没数据”**。
-
----
-
-## 运行中途你需要配合什么
-
-1. **只确认一次研究方案（CP0）**：开始正式分析前，它会在对话里向你亮明“材料够不够用、打算用哪套方法、预计能回答什么、绝对不能下什么结论”。只有你说“按这个做”，它才会往下跑。
-2. **最终拿到两份成品**：一份干净的 Markdown 研究报告，一份离线单文件 HTML 报告（不依赖外部字体或图表库，发给客户/同事断网也能双击打开）。
+- **每条结论都带原话与反例边界**：报告里只写能回到原话编号的结论，并明确写清“有多少样本支撑、哪里有相反声音、哪里根本没数据”。
 
 ---
 
 ## 什么时候选我 vs 选别的 Skill
 
-| 你的情况 | 用哪个 Skill | 原因 |
+| 你的当下需求 | 用哪个 Skill | 原因 |
 | --- | --- | --- |
-| 分析访谈记录、社媒笔记、评论、问卷开放题语义 | **本 Skill (`planners-quali-box`)** | 证据单位是**文本意义**，保留上下文语境与反例对质 |
-| 分析销售表、投放数据、问卷选择题数值统计 | [`planners-quanti-box`](https://github.com/thePlannerIvan/planners-quanti-box) | 证据单位是**可计算量**，混合问卷应把量表题与开放题拆开各出一份报告 |
+| 分析访谈记录、社媒笔记、评论、问卷开放题的语义洞察 | **本 Skill (`planners-quali-box`)** | 证据单位是**文本意义**，保留上下文语境与反例对质 |
+| 分析销售表、投放数据、问卷选择题的数值统计 | [`planners-quanti-box`](https://github.com/thePlannerIvan/planners-quanti-box) | 证据单位是**可计算量**；混合问卷应把数值题与开放题拆开各出一份报告 |
 | 手上只有少量摘要，想快速和 AI 高强度头脑风暴攻破卡点 | [`sparkling`](https://github.com/thePlannerIvan/sparkling) | `sparkling` 用来高摩擦碰撞新想法，不做全量语料编码审计 |
+| 把调研洞见带进商业提案主线或生成逐页 PPT 文案 | [`planners-proposal`](https://github.com/thePlannerIvan/planners-proposal) / [`planners-bypage`](https://github.com/thePlannerIvan/planners-bypage) | 本工具可作为独立研究入口，也可将确认后的洞察交给下游写提案 |
 
 ---
 
-## 快速开始与安装
+## 30 秒上手与安装
 
-### 1. DSH 用户（推荐）
+### 方式一：通用 Agent 平台（Claude Code / Codex / Antigravity / Cursor，零插件即用）
 
-通过 [Planners Form](https://github.com/thePlannerIvan/planners-form) 在 DSH 设置里勾选 `planners-quali-box` 一键安装。
+**安装提示词（直接发给你的 Agent）**：
 
-### 2. Codex / Claude Code 用户
-
-```bash
-npx skills add https://github.com/thePlannerIvan/planners-quali-box --skill planners-quali-box
+```text
+请帮我安装 planners-quali-box Skill 及它的来源核查底座：使用 npx skills add 依次安装 https://github.com/thePlannerIvan/planners-fact-check 和 https://github.com/thePlannerIvan/planners-quali-box。
 ```
 
-或克隆到本地 Skill 目录：
+或自己手动在终端运行以下两条命令（需 Node.js 20+）：
 
 ```bash
-git clone https://github.com/thePlannerIvan/planners-quali-box.git ~/.codex/skills/planners-quali-box
-# 或
-git clone https://github.com/thePlannerIvan/planners-quali-box.git ~/.claude/skills/planners-quali-box
+npx skills add https://github.com/thePlannerIvan/planners-fact-check --skill planners-fact-check -y
+npx skills add https://github.com/thePlannerIvan/planners-quali-box --skill planners-quali-box -y
 ```
 
-### 3. 直接开始提问
+### 方式二：DSH（DeepSeek Harness 桌面端）用户
+
+如果你使用 DeepSeek Harness（DSH），可以通过一键安装器 [Planners Form](https://github.com/thePlannerIvan/planners-form) 在设置页勾选 `planners-quali-box`（会连带安装配套的 `planners-fact-check`）；本 Skill 的方案确认直接在对话中完成，不依赖侧栏插件，在任意平台都可开箱产出会话与离线单文件 HTML 报告。
+
+### 装完怎么对 AI 开口？（直接复制）
 
 把材料放进当前工作目录，在对话里直接说：
 
 ```text
-使用 $planners-quali-box 检查这份用户访谈与评论汇总：
-帮我看这些材料适合用哪种方法，能回答什么、不能回答什么，先等我确认再正式分析。
+用 $planners-quali-box 检查这份用户访谈与评论汇总：
+帮我看这些材料适合用哪种方法，能回答什么、不能回答什么，先等我确认方案再正式分析。
 ```
-
-### 运行时依赖（缺了会自动处理）
-
-- **环境要求**：Node.js 20+。**不依赖 DSH**，可在任意终端 / Agent 运行时使用；CP0 确认直接在对话中完成，不走侧栏审阅插件。
-- **自动按需加载的公共模组**（无需预先手工配置，首次运行时若本地没有会自动按版本拉取至 `~/.planners-modules/`）：
-  - [`planners-source-index`](https://github.com/thePlannerIvan/planners-source-index) —— 语料来源登记与盲区核对
-  - [`planners-report-kit`](https://github.com/thePlannerIvan/planners-report-kit) —— 离线单文件 HTML 报告装配与交付校验
 
 ---
 
 <details>
-<summary>开发者说明：环境变量、目录结构与自检命令（普通用户可忽略）</summary>
+<summary>开发者说明：CLI、架构细节、目录结构与测试（普通用户可忽略）</summary>
 
-### 公共模组解析顺序与环境变量
+### 架构与机制细节
 
-适配器（`scripts/lib/planners-modules.mjs`）仅解析并拉取本 Skill 实际消费的 `planners-source-index` 与 `planners-report-kit`，按以下顺序本地优先查找：
-
-1. `$PLANNERS_MODULES_HOME/<模组名>`
-2. 本 Skill 的兄弟目录 `<skills-root>/<模组名>`
-3. monorepo 目录 `02-skills-library/00-system/<模组名>`
-4. 用户级安装根（`$PLANNERS_MODULES_INSTALL_DIR` → `$PLANNERS_MODULES_HOME` → 默认 `~/.planners-modules/<模组名>`）
-
-前三条未命中时自动通过 `git clone --depth 1` 安装到第 4 条的库外用户级目录，校验锚点文件后再重命名就位；若希望离线严格检查（只报错不自动拉取），使用：
+- **分析启动确认（CP0）**：Stage 0 完成数据结构体检后暂停并输出方案清单（数据结构、推荐方法、预期回答边界），获用户明确确认后才进入编码与全量分析（CP0 留在对话中，不调用 `planners-review-core`）。
+- **公共模组解析（`scripts/lib/planners-modules.mjs`）**：本 Skill 仅解析并消费 `planners-fact-check`（负责 `source-index/2.1.0` 来源登记与盲区核对），按以下顺序查找（只解析、不自动克隆）：
+  1. `$PLANNERS_MODULES_HOME/planners-fact-check`
+  2. 祖先目录下的平铺兄弟 `<skills-root>/planners-fact-check` 或 monorepo 分类目录
+  3. `$PLANNERS_MODULES_INSTALL_DIR/planners-fact-check` 或 `~/.planners-modules/planners-fact-check`
+- **可选主题建模依赖**：`scripts/requirements-ogilvy.txt` 列出了可选 Python 主题分析依赖（`numpy`、`sentence-transformers`、`bertopic`、`hdbscan`、`scikit-learn`），仅用于可选聚类辅助脚本。
 
 ```bash
-PLANNERS_NO_AUTO_INSTALL=1 node scripts/lib/planners-modules.mjs --check
+# 检查 planners-fact-check 模组解析是否就绪
+node scripts/lib/planners-modules.mjs --check
 ```
-
-| 环境变量 | 作用 |
-| --- | --- |
-| `PLANNERS_MODULES_HOME` | 指定已有模组根目录（也兼作默认安装落点） |
-| `PLANNERS_MODULES_INSTALL_DIR` | 仅覆盖自动安装落点（优先级高于前者） |
-| `PLANNERS_MODULES_REF` | 锁定要安装的 Git tag 或分支（默认安装 HEAD） |
-| `PLANNERS_NO_AUTO_INSTALL=1` | 只报缺项并给出手动 `git clone` 命令，不联网安装 |
-
-### 开发与自检
-
-```bash
-node scripts/test_evidence_pipeline.mjs
-node scripts/test_no_review_surface.mjs   # 校验「CP0 留在对话、禁止调用 planners-review-core」
-node scripts/lib/planners-modules-install.test.mjs
-```
-
-仓库不包含真实社媒样本或带用户标识的评估数据；运行完整端到端评估请使用脱敏或已授权材料。
 
 ### 目录结构
 
@@ -149,22 +121,31 @@ planners-quali-box/
 └── stages/              # 00–06 分阶段执行规则
 ```
 
+### 回归测试
+
+```bash
+node scripts/test_evidence_pipeline.mjs
+node scripts/test_no_review_surface.mjs   # 校验「CP0 留在对话、禁止调用 planners-review-core」
+node scripts/lib/planners-modules.test.mjs
+```
+
 </details>
 
 ---
 
 ## 品牌边界、开源协议与商业合作
 
-- **许可协议**：以 [AGPL-3.0-only](LICENSE) 开源发布，允许商业使用；若对外提供修改版或网络服务，须按协议公开对应源码。
+- **许可协议**：以 [AGPL-3.0-only](LICENSE) 发布，允许商业使用；若对外提供修改版或网络服务，须按协议公开对应源码。
 - **署名与商标**：请保留 [NOTICE](NOTICE) 中的作者与来源信息；Skill 内部来源识别默认不写入最终客户交付物。修改或衍生版本请标注 fork 且不得暗示官方背书，详见 [TRADEMARK.md](TRADEMARK.md)。
 - **商业支持**：企业定制研究框架、私有部署或闭源商业授权，请联系 `Lawyif@163.com` 或访问 [demyth.info](https://demyth.info)，详见 [COMMERCIAL.md](COMMERCIAL.md)。
 
 ## 相关项目
 
 - [Planners Quanti Box](https://github.com/thePlannerIvan/planners-quanti-box) —— 表格与结构化数据的定量决策分析
-- [Planners Source Index](https://github.com/thePlannerIvan/planners-source-index) —— 多源研究资料的来源索引与盲区账本
-- [Planners Report Kit](https://github.com/thePlannerIvan/planners-report-kit) —— 单文件离线 HTML 报告装配引擎
+- [Planners Fact Check](https://github.com/thePlannerIvan/planners-fact-check) —— 多源研究资料的来源台账与事实核查底座
+- [Planners Proposal](https://github.com/thePlannerIvan/planners-proposal) —— 商业提案策略共创与 Storyline 工作台
+- [Planners Bypage](https://github.com/thePlannerIvan/planners-bypage) —— 逐页 PPT 文案、配图与核查工作台
 
-## English summary
+## English Summary
 
 Planners Quali Box is an evidence-grounded qualitative research Skill for interviews, social posts, reviews, and open-ended responses. It inspects corpus viability, recommends one of eight canonical frameworks, waits for explicit user confirmation before coding, runs counter-evidence audits, and delivers Markdown plus an offline single-file HTML report.

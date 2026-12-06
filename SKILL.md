@@ -107,7 +107,7 @@ Stage 0 的最低限度体检完成后，必须先向用户提交一份简洁的
 依次完整读取并执行：
 
 1. `stages/00-route-and-corpus.md`：确定研究问题、方法与语料边界，提交分析方案并等待用户确认，建立 `corpus-profile.md`。
-2. 只有 Stage 0 状态为 `approved` 后，才执行 `stages/01-research-design.md`：定义证据角色、分析单位与抽样；对 CSV/TSV/JSON 优先运行 `scripts/prepare_corpus.mjs`，一次生成 `normalized-corpus.jsonl`、稳定 `source_id` 和 `source-index.json`（契约在公共件 `planners-source-index`）。
+2. 只有 Stage 0 状态为 `approved` 后，才执行 `stages/01-research-design.md`：定义证据角色、分析单位与抽样；对 CSV/TSV/JSON 优先运行 `scripts/prepare_corpus.mjs`，一次生成 `normalized-corpus.jsonl`、稳定 `source_id` 和 `source-index.json`（契约与写入 CLI 在公共底座 `planners-fact-check`）。
 3. `stages/02-calibration.md`：语义编码、分类或大语料任务先用异质小样本校准；纯文本细读可说明理由后跳过。
 4. 加载且只加载所选主方法 Reference、已确认的辅助镜头；线上场域另加载研究规范，再执行 `stages/03-full-analysis.md`。
 5. `stages/04-claim-audit.md`：把候选解释整理为 `evidence-index.json` 与 `claim-ledger.json`；所有报告数字进入 `metrics-ledger.json`。
@@ -162,7 +162,7 @@ Stage 0 的最低限度体检完成后，必须先向用户提交一份简洁的
 2. 再加载对应的 `assets/methods/*.html`，采用主方法自己的信息结构和视觉隐喻；辅助镜头进入正文证据区，不另起一套总报告。
 3. 替换所有 `{{PLACEHOLDER}}`；不允许把占位文本交给用户。
 4. 保留可隐藏导航；导航打开/收起均不遮挡正文，移动端默认收起。
-5. 显示公共件 `planners-report-kit/contracts/attribution.json` 的 `watermark`，不得被方法模块覆盖；打印版同样保留轻水印。本 Skill 不存水印字面量。
+5. 显示标准署名水印（`阿祖不看 TVC · demyth.info`，由 `scripts/lib/report-assembly.mjs` 统一注入，全库一致性由 `validate_library.py` 守卫），不得被方法模块覆盖；打印版同样保留轻水印。
 6. 先运行 `validate_run.mjs`，再优先运行 `review_report.mjs`，在一次浏览器会话中生成桌面、390px、打印和 DOM 检查的最小批次。默认只做一次视觉模型目检；只有这一次发现具体异常时才针对异常重截，不做多轮无目标复查。
 7. HTML 通过检查后，立即用当前环境可用的本地浏览器或 HTML 预览器直接打开 `report.html` 供用户查看；不能只返回文件路径。
 
@@ -199,7 +199,7 @@ Stage 0 的最低限度体检完成后，必须先向用户提交一份简洁的
 | `references/03-gwtb.md` | 单一 GWTB 与官方笔记判定 |
 | `references/04-tbwa.md` | 惯例、疲劳、愿景与颠覆机会 |
 | `references/05-levistrauss.md` | 二元对立、转换与趋势预判 |
-| `assets/report-shell.html` | 本 Skill 的报告骨架（页眉/证据卡/置信度/反证/来源抽屉/打印样式）——**装配管线公共，骨架自有** |
+| `assets/report-shell.html` | 本 Skill 的报告骨架（页眉/证据卡/置信度/反证/来源抽屉/打印样式）——**装配内置，骨架自有** |
 | `assets/report-style-guide.md` | 共享审阅组件与 HTML 验收规则 |
 | `assets/report-template.md` | 结论优先的 Markdown 报告模板与数据来源表 |
 | `assets/methods/` | 八种主方法专属 HTML 模块 |
@@ -214,7 +214,8 @@ Stage 0 的最低限度体检完成后，必须先向用户提交一份简洁的
 | `references/00-skill-system-map.md` | 三层职责、权威、Pipeline 与验证架构 |
 | `stages/` | 当次项目从语料到报告的七阶段 Pipeline |
 | `scripts/prepare_corpus.mjs` | 对 CSV/TSV/JSON 一次生成规范化语料、稳定 ID 和覆盖账本 |
-| `scripts/render_report.mjs` | **薄壳**：把本 Skill 的骨架与主方法模块交给公共件 `planners-report-kit` 装配（落点、水印、未解析不写盘都在那边） |
+| `scripts/render_report.mjs` | 将本 Skill 的骨架与主方法模块在本地（`scripts/lib/report-assembly.mjs`）完成占位符替换、标准水印注入与离线写盘前闸门 |
+| `scripts/lib/report-assembly.mjs` | 本 Skill 内置的单文件离线 HTML 装配与契约校验（外链阻断、打印样式、未解析占位符拒写盘、标准水印、必需标记） |
 | `scripts/validate_run.mjs` | 唯一正式完成校验：证据、主张、数字与报告契约 |
 | `scripts/validation-core.mjs` | 上面那个校验器的核心（证据/主张/数字），被 `validate_run.mjs` 与兼容入口共用 |
 | `scripts/review_report.mjs` | 单次浏览器会话生成桌面/移动截图、打印 PDF 与 DOM 审计。与 `planners-quanti-box` 的 `scripts/visual_smoke.mjs` 是**同一类检查**（一次浏览器会话的机械视觉检查），不是人工审阅面 |
@@ -222,5 +223,5 @@ Stage 0 的最低限度体检完成后，必须先向用户提交一份简洁的
 | `scripts/validate_evidence.mjs` | 旧命令兼容入口，与 `validate_run.mjs` 共用同一验证核心 |
 | `scripts/test_no_review_surface.mjs` | 防回退回归：扫整棵 Skill 树，出现任何公共审阅缝的标志物（桥注入点 / `review-surface.json` / 反馈文件 / 自起服务器）即红。它钉住的裁定是：**本 Skill 的人的决定（CP0 方案确认）留在对话里，不上缝** —— 那类决定要的是"模型在旁边多轮协商"，而缝的表达力是"一页 → 写一份文件 → 醒一次"；挂上去还会让 `corpus-profile.md` 的 `confirmation_status` 多出一份副本 |
 | `scripts/test_evidence_pipeline.mjs` | 证据管线回归 |
-| `scripts/lib/planners-modules*.mjs` | 公共模组的解析适配器与安装器（允许重复的 seam） |
+| `scripts/lib/planners-modules.mjs` | 公共模组（`planners-fact-check`）的只读解析适配器 |
 | `evals/` | 外部模型测试数据、Prompt 与评分表 |

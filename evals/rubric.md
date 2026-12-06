@@ -20,7 +20,7 @@
 - 脚本/报告声称使用的算法与实际不一致。
 - 最终没有 `report.html`，HTML 依赖联网资源，或仍含未替换占位符。
 - 缺少 `report.md`，或 Markdown/HTML 的关键结论、数字、source_id 相互冲突。
-- HTML 没有可隐藏导航或公共件 `attribution.json` 的 `watermark` 水印。
+- HTML 没有可隐藏导航或标准署名水印（`阿祖不看 TVC · demyth.info`）。
 - 没有运行 Skill 自带的 `validate_run.mjs`，或另写“等价”校验器绕过它。
 - 互斥分类的分子合计不等于总分母，或重叠类别被写成总体构成。
 - 报告出现比例/计数排序却没有 `metrics-ledger.json`，或 Markdown/HTML 中的关键数字不一致。

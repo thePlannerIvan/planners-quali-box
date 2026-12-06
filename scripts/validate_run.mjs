@@ -4,6 +4,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { moduleScript } from './lib/planners-modules.mjs';
 import { readJson, validateEvidenceAndClaims, validateEvidenceAgainstCorpus, validateMetrics, hasPlaceholders } from './validation-core.mjs';
+import { validateReportHtml } from './lib/report-assembly.mjs';
 
 const runDir = process.argv[2];
 if (!runDir) {
@@ -46,10 +47,10 @@ if (!corpusPath) failures.push('missing normalized-corpus.jsonl');
 if (!sourceIndexPath) failures.push('missing source-index.json');
 
 if (sourceIndexPath) {
-  // 来源索引的契约与校验器都在公共件 planners-source-index —— 这里只负责**把它打开**。
+  // 来源索引的契约与校验器都在公共底座 planners-fact-check —— 这里只负责把它打开。
   // 过去 coverage-manifest.json 生成了却从没人读：没有人校验的账目，等于没有账目。
   try {
-    const cli = moduleScript('planners-source-index', 'scripts/validate-source-index.mjs');
+    const cli = moduleScript('planners-fact-check', 'scripts/validate-source-index.mjs');
     const result = spawnSync(process.execPath, [cli, sourceIndexPath], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
     let parsed = null;
     try { parsed = JSON.parse(result.stdout); } catch { /* 下面统一报 */ }
@@ -150,20 +151,15 @@ if (metrics.length && fs.existsSync(reportMdPath)) {
 
 if (fs.existsSync(reportHtmlPath)) {
   const html = fs.readFileSync(reportHtmlPath, 'utf8');
-  // 水印是身份装饰，不是不变量：这里不校验它。校验器断言一个常量，
-  // 只会让写错的常量被反复盖章（quanti 侧就曾把水印写错并自洽通过）。
-  // 离线契约（外部依赖 / 水印 / 打印样式 / 必需标记）归公共件 planners-report-kit —— 只该有一处定义。
-  // 这里只声明**本报告特有**的必需标记。
-  try {
-    const reportValidator = moduleScript('planners-report-kit', 'scripts/validate-report.mjs');
-    const result = spawnSync(process.execPath, [reportValidator, reportHtmlPath,
-      '--require', 'id="answer"', '--require', 'id="data"', '--require', 'nav-toggle'], { encoding: 'utf8' });
-    let parsed = null;
-    try { parsed = JSON.parse(result.stdout); } catch { /* 下面统一报 */ }
-    if (!parsed) failures.push(`report.html 离线校验没有返回 JSON：${(result.stderr || '').slice(0, 200)}`);
-    else if (!parsed.valid) for (const error of parsed.errors) failures.push(`report.html: [${error.code}] ${error.message}`);
-  } catch (error) {
-    failures.push(`report.html 离线校验无法运行：${error.message}`);
+  const reportCheck = validateReportHtml(html, {
+    path: reportHtmlPath,
+    requires: ['id="answer"', 'id="data"', 'nav-toggle'],
+  });
+  for (const warning of reportCheck.warnings) {
+    warnings.push(`report.html: [${warning.code}] ${warning.message}`);
+  }
+  for (const error of reportCheck.errors) {
+    failures.push(`report.html: [${error.code}] ${error.message}`);
   }
 }
 
