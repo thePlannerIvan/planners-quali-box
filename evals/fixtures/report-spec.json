@@ -1,0 +1,93 @@
+{
+  "schema_version": "2.0",
+  "method": "brand-community",
+  "meta": {
+    "title": "示例品牌社群信号诊断",
+    "subtitle": "用于验证单源编译与证据门禁的最小规范化定性报告",
+    "method_name": "品牌社群信号诊断",
+    "report_type": "导出内容定性分析",
+    "data_scope": "测试语料",
+    "date_range": "时间未知",
+    "sample_size": "3 条评论",
+    "analysis_date": "2026-08-12"
+  },
+  "executive": {
+    "headline": "当前只能确认早期互动信号，尚不足以判定品牌社群已形成。",
+    "summary": "在 5 条互动记录中，作者回复占 2/5（40%），成员回复占 1/5（20%），一次性互动占 2/5（40%），共涉及 3人 独立发言。",
+    "key_conclusions": [
+      "作者回复占 2/5（40%），互动仍以单向答疑为主。",
+      "成员间回复仅占 1/5（20%），尚未形成稳定成员网络。",
+      "一次性互动占 2/5（40%），评论聚焦产品轻量与稳定取舍而非社群归属。"
+    ],
+    "recommendations": [
+      "先补充带完整回复父子链与时间戳的互动记录再评估社群成熟度。"
+    ],
+    "overall_confidence": "低",
+    "decision_boundary": "不代表市场总体，仅反映当前最小测试语料。",
+    "confirmation_scope": "已在对话 CP0 确认按品牌社群信号诊断路线完成最小证据验证。"
+  },
+  "data_sources": [
+    {
+      "source_id": "consumer-comments",
+      "label": "消费者示例评论样本",
+      "provenance": "primary",
+      "coverage": "full",
+      "record_count": 3,
+      "evidence_role": "consumer_spontaneous",
+      "notes": "平铺评论样本，缺完整回复链"
+    }
+  ],
+  "sample_ledger": [
+    "共纳入 3 条逻辑记录，无空文本与排除项。",
+    "涉及 3人 独立发言者，身份置信为 unknown。"
+  ],
+  "field_and_role_ledger": [
+    "评论原文归属 consumer_spontaneous，仅用于消费者体验与互动信号诊断。"
+  ],
+  "method_visual": {
+    "headline": "尚未看到稳定成员网络",
+    "maturity_level": "early_signal",
+    "maturity_boundary": "早期信号，不写品牌社群已形成。",
+    "member_group_a": {
+      "name": "边缘发言者",
+      "relations": "平铺表达产品轻量与支撑取舍，缺少持续互助。"
+    },
+    "brand_node": "目标品牌",
+    "member_group_b": {
+      "name": "候选成员",
+      "relations": "仅有零星回复迹象，缺少可追踪成员关系链。"
+    },
+    "markers": [
+      {
+        "name": "共同意识",
+        "state": "insufficient",
+        "summary": "缺少归属感与内外边界划分证据。",
+        "evidence_ids": ["ev-01"]
+      },
+      {
+        "name": "仪式与传统",
+        "state": "insufficient",
+        "summary": "未见重复传承的共同故事或使用仪式。",
+        "evidence_ids": ["ev-02"]
+      },
+      {
+        "name": "道德责任",
+        "state": "signal",
+        "summary": "暂无成员自发互助证据，仅见零星回应。",
+        "counter": "短距离用户仅表达个人偏好，无社群义务表达。",
+        "evidence_ids": ["ev-03"]
+      }
+    ],
+    "boundaries_and_roles": [
+      "成员身份未经验证，且缺回复链与时间跨度字段。"
+    ]
+  },
+  "claim_refs": ["claim-01"],
+  "metric_refs": ["interaction-author", "interaction-member", "interaction-oneoff", "unique-speakers"],
+  "appendix": {
+    "sampling": ["最小测试样本全量 3 条纳入阅读。"],
+    "parameters": ["按品牌社群三标志与成员关系最低证据条件核查。"],
+    "limitations": ["样本量仅 3 条，只用于工程验证。"],
+    "next_steps": ["补充带 parent_id、thread_id 与时间跨度的真实互动数据。"]
+  }
+}

@@ -40,7 +40,7 @@ Brand Relationship Quality（BRQ）包含六个关系构面：爱与激情、自
 
 关系诊断摘要 → 关系事件线/类型 → 六构面证据剖面 → 破裂与反证 → 关系维护或修复动作 → 需补证据。
 
-先完成 `report.md`，再用 `assets/report-shell.html` 与 `assets/methods/brand-relationship.html` 生成 HTML。主图使用事件线和六构面证据剖面；构面展示证据状态而非雷达图或总分。
+将关系事件线、BRQ 六构面质性状态及维持/破裂机制写入 `report-spec.json`（`method: "brand-relationship"`），运行 `node scripts/quali.mjs render <run-dir>` 一次编译同源 `report.md` 与单文件 `report.html`。主图使用关系演变事件时间轴与无综合总分的六构面质性证据带（严禁雷达图或总分）。
 
 ## 权威来源
 

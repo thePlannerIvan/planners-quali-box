@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "planners-quali-box/metrics-ledger/2.0",
+  "title": "QualiBox Metrics Ledger",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "metrics"],
+  "properties": {
+    "schema_version": {
+      "enum": ["1.0", "2.0"]
+    },
+    "metrics": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          { "$ref": "#/$defs/ratioMetric" },
+          { "$ref": "#/$defs/scalarMetric" }
+        ]
+      }
+    }
+  },
+  "$defs": {
+    "ratioMetric": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "metric_id",
+        "label",
+        "numerator",
+        "denominator",
+        "filter",
+        "generation",
+        "report_tokens"
+      ],
+      "properties": {
+        "metric_id": { "type": "string", "minLength": 1 },
+        "kind": { "const": "ratio" },
+        "label": { "type": "string", "minLength": 1 },
+        "numerator": { "type": "number", "minimum": 0 },
+        "denominator": { "type": "number", "minimum": 0.000001 },
+        "percentage": { "type": "number", "minimum": 0, "maximum": 100 },
+        "partition_id": { "type": "string", "minLength": 1 },
+        "filter": { "type": "string", "minLength": 1 },
+        "generation": { "type": "string", "minLength": 1 },
+        "report_tokens": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "sample_record_ids": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "scalarMetric": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "metric_id",
+        "kind",
+        "label",
+        "value",
+        "unit",
+        "denominator_note",
+        "filter",
+        "generation",
+        "report_tokens"
+      ],
+      "properties": {
+        "metric_id": { "type": "string", "minLength": 1 },
+        "kind": { "const": "scalar" },
+        "label": { "type": "string", "minLength": 1 },
+        "value": { "type": "number" },
+        "unit": { "type": "string", "minLength": 1 },
+        "denominator_note": { "type": "string", "minLength": 1 },
+        "filter": { "type": "string", "minLength": 1 },
+        "generation": { "type": "string", "minLength": 1 },
+        "report_tokens": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "sample_record_ids": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}

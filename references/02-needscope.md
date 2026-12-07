@@ -95,7 +95,7 @@ source_id | evidence_role | verbatim | need_expression | affiliation_axis
 
 ## 报告表达
 
-先用 `assets/report-template.md` 写完整 `report.md`，再使用 `assets/report-shell.html` 与 `assets/methods/needscope.html` 生成 HTML。主视觉必须是带两轴、六色连续空间、品牌/竞品点和不确定性 halo 的定位图。社媒诊断的坐标最多保留一位小数，并优先表达区域与不确定性；不得制造正式测量般的精度。
+将定位点极坐标（`angle_deg`、`radius`、`uncertainty_radius`）与迁移差距写入 `report-spec.json`（`method: "needscope"`），运行 `node scripts/quali.mjs render <run-dir>` 一次编译同源 `report.md` 与单文件 `report.html`。主视觉为自动极坐标布点、六区低饱和哑光轮盘、不确定性虚线环与防碰撞编号图例（绝非雷达图）；社媒诊断仅表达相对区域与不确定性，不制造正式常模般的测量精度。
 
 推荐页面顺序：
 

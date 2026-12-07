@@ -1,13 +1,15 @@
 {
-  "schema_version": "1.0",
+  "schema_version": "2.0",
   "claims": [
     {
       "claim_id": "claim-01",
+      "title": "轻量诉求与稳定顾虑按使用距离分化",
       "claim": "轻量诉求与稳定顾虑同时存在，并受使用距离影响。",
-      "support_ids": ["consumer-comments:c-01", "consumer-comments:c-02"],
-      "counter_ids": ["consumer-comments:c-03"],
+      "reasoning": "甲与乙均在追求轻量的同时担心稳定或支撑衰减，而短距离场景下的丙明确将轻便置于稳定之前。",
+      "support_ids": ["ev-01", "ev-02"],
+      "counter_ids": ["ev-03"],
       "confidence": "中",
-      "confidence_reason": "多个消费者原音方向一致，但尚未验证不同场景的覆盖比例。",
+      "confidence_reason": "两位独立消费者原音方向一致，且有短距离反例界定边界，但尚未验证不同场景的覆盖比例。",
       "boundary": "只能说明当前语料中的张力，不能代表总体占比。",
       "status": "approved"
     }

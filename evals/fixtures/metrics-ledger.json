@@ -1,35 +1,52 @@
 {
-  "schema_version": "1.0",
+  "schema_version": "2.0",
   "metrics": [
     {
       "metric_id": "interaction-author",
+      "kind": "ratio",
       "label": "作者回复",
       "numerator": 2,
       "denominator": 5,
+      "percentage": 40,
       "filter": "all unique interactions",
       "generation": "count relation_type=author_reply",
-      "report_tokens": ["2/5"],
+      "report_tokens": ["2/5", "40%"],
       "partition_id": "interaction-type"
     },
     {
       "metric_id": "interaction-member",
+      "kind": "ratio",
       "label": "成员回复",
       "numerator": 1,
       "denominator": 5,
+      "percentage": 20,
       "filter": "all unique interactions",
       "generation": "count relation_type=member_reply",
-      "report_tokens": ["1/5"],
+      "report_tokens": ["1/5", "20%"],
       "partition_id": "interaction-type"
     },
     {
       "metric_id": "interaction-oneoff",
+      "kind": "ratio",
       "label": "一次性互动",
       "numerator": 2,
       "denominator": 5,
+      "percentage": 40,
       "filter": "all unique interactions",
       "generation": "count relation_type=one_off",
-      "report_tokens": ["2/5"],
+      "report_tokens": ["2/5", "40%"],
       "partition_id": "interaction-type"
+    },
+    {
+      "metric_id": "unique-speakers",
+      "kind": "scalar",
+      "label": "独立发言人数",
+      "value": 3,
+      "unit": "人",
+      "denominator_note": "全部有效评论记录中的去重说话者数量",
+      "filter": "all non-empty consumer comments",
+      "generation": "quali corpus profile unique_named_actors",
+      "report_tokens": ["3人"]
     }
   ]
 }

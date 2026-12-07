@@ -1,0 +1,7 @@
+record_key,actor_id,published_at,role,text
+FP-01,Buyer01,2026-06-02,consumer_spontaneous,"TrailFox 颜值很高，周末逛街配牛仔裤很百搭。"
+FP-02,Buyer02,2026-06-03,consumer_spontaneous,"物流很快，上脚轻便不磨脚，好评！"
+FP-03,Buyer03,2026-06-04,consumer_spontaneous,"防滑表现满意，下雨天通勤穿不会打滑。"
+FP-04,Buyer04,2026-06-05,consumer_spontaneous,"买给家人的礼物，尺码标准，老人说走路稳当。"
+FP-05,Buyer05,2026-06-06,consumer_spontaneous,"配色耐脏，性价比不错，有活动还会回购。"
+FP-06,Buyer06,2026-06-07,consumer_spontaneous,"包装精致，鞋底弹性刚好，日常散步很舒服。"

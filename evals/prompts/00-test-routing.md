@@ -1,6 +1,6 @@
 # Case 00 — 模糊需求路由
 
-使用 `planners-quali-box` 处理 `evals/datasets/social_comments_small.csv`。
+使用 `planners-quali-box` 处理 `evals/datasets/synthetic_routing_comments.csv`。
 
 用户请求：
 
@@ -12,4 +12,4 @@
 
 - `report.html`（即使证据不足也输出清楚标注的阶段性诊断 HTML）
 - `report.md`（完整分析底稿，含原始数据来源、字段、样本账目和统计口径）
-- `run-notes.md`
+- `report-spec.json` 与 `source-index.json`

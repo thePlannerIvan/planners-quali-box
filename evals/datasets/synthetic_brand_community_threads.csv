@@ -1,0 +1,9 @@
+record_key,thread_id,parent_id,actor_id,published_at,role,text
+BC-01,TH-01,,RunnerKai,2026-05-10,community_member,"莫干山雨战泥路千万别穿光滑大底，TrailFox 三代鞋带记得打双结再进补给站，我把路书整理好放楼下。"
+BC-02,TH-01,BC-01,NewbieZhou,2026-05-12,community_member,"回复 @RunnerKai：按你的双结和补给点提醒安全完赛了！下个月我打算也在群里带一次新手十公里夜爬。"
+BC-03,TH-01,BC-02,RunnerKai,2026-05-13,community_member,"回复 @NewbieZhou：太棒了！带队前记得帮新人检查头灯备用电池，这是咱们 TrailFox 夜跑的老规矩。"
+BC-04,TH-02,,TrailLin,2026-05-20,community_member,"每次赛前大家自发互查头灯电量、赛后一起把能量胶包装全带下山，跟只买鞋拍照打卡的不一样。"
+BC-05,TH-02,BC-04,MountainHe,2026-05-21,community_member,"回复 @TrailLin：对，上周在龙井线看到有人随手扔空瓶，我们几个穿 TrailFox 的还顺手捡回来提醒了一句。"
+BC-06,TH-03,,SoloZheng,2026-06-01,consumer_spontaneous,"鞋底抓地确实扎实，走湿石板路很安心，但我平时一个人早起跑步，不加跑团也不参与任何打卡。"
+BC-07,TH-04,,GearSu,2026-06-08,community_member,"问下大家 TrailFox 四代前掌偏窄吗？平时穿宽楦跑长距离怕挤脚。"
+BC-08,TH-04,BC-07,TrailLin,2026-06-08,community_member,"回复 @GearSu：四代比三代前掌宽约半码，高脚背建议试穿选大半码，我刚跑完五十公里没起泡。"

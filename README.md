@@ -31,7 +31,7 @@
   → 4. 交付：可追溯的 Markdown 报告 + 断网可双击打开的单文件 HTML 报告
 ```
 
-- **8 种内置经典定性路线，不用自己背术语**：你只需把材料和想解决的业务问题丢给它，它会自动按“问题 × 证据条件”匹配路线（必要时最多叠加辅助视角），且绝不把不同理论揉成糊涂总分：
+- **8+1 种内置定性路线（8 套经典理论框架 + 1 套通用归纳主题分析），不用自己背术语**：你只需把材料和想解决的业务问题丢给它，它会自动按“问题 × 证据条件”匹配路线（必要时最多叠加辅助视角），且绝不把不同理论揉成糊涂总分：
 
 | 你手头的业务问题 | 它会为你匹配的路线 | 你能拿到的交付重点 |
 | --- | --- | --- |
@@ -43,6 +43,7 @@
 | 用户在什么情境下找产品、卡在哪个体验环节 | 消费任务与价值链（JTBD / Value Chain） | 任务场景流、痛点卡点与替代方案地图 |
 | 用户把品牌当朋友、工具还是崇拜对象 | 品牌关系质量模型 | 关系类型、信任裂痕与高风险流失信号 |
 | 小圈层或粉丝群体怎么形成暗语、仪式与归属感 | 品牌社群与数字民族志 | 社群角色、黑话词典与内部价值秩序 |
+| 通用开放题、客服工单、差评归因或无预设理论框架的探索主题 | 通用归纳主题分析（Inductive Thematic） | 互斥主题编码表、频次占比图、主题内部张力与反证边界 |
 
 - **每条结论都带原话与反例边界**：报告里只写能回到原话编号的结论，并明确写清“有多少样本支撑、哪里有相反声音、哪里根本没数据”。
 
@@ -101,7 +102,7 @@ npx skills add https://github.com/thePlannerIvan/planners-quali-box --skill plan
   1. `$PLANNERS_MODULES_HOME/planners-fact-check`
   2. 祖先目录下的平铺兄弟 `<skills-root>/planners-fact-check` 或 monorepo 分类目录
   3. `$PLANNERS_MODULES_INSTALL_DIR/planners-fact-check` 或 `~/.planners-modules/planners-fact-check`
-- **可选主题建模依赖**：`scripts/requirements-ogilvy.txt` 列出了可选 Python 主题分析依赖（`numpy`、`sentence-transformers`、`bertopic`、`hdbscan`、`scikit-learn`），仅用于可选聚类辅助脚本。
+- **零重型 ML / npm 依赖**：主 CLI（`scripts/quali.mjs`）100% 纯 Node ESM 运行 CSV/TSV/JSON/JSONL 入库与全部 `corpus` 语料分析原语；仅在直接读取 `.xlsx`/`.xls` 多工作表工作簿时调用可选轻量 Python 辅助脚本（`scripts/lib/read_excel.py`，需 `openpyxl` / `xlrd`，缺失时给出单行安装提示）。
 
 ```bash
 # 检查 planners-fact-check 模组解析是否就绪
@@ -114,19 +115,18 @@ node scripts/lib/planners-modules.mjs --check
 planners-quali-box/
 ├── SKILL.md
 ├── agents/openai.yaml
-├── assets/              # 报告骨架、样式规范与八种方法的专属视觉模板
-├── evals/               # 合成语料、方法测试夹具与评分标准
-├── references/          # 8 种主方法、辅助镜头与数字民族志伦理规范
-├── scripts/             # 语料准备、证据管线验证与报告渲染
+├── assets/              # Editorial Monograph 报告骨架与排版视觉规范（8+1 套结构图由脚本数据驱动直出）
+├── contracts/           # 4 份规范化账本与报告规格 JSON Schema
+├── evals/               # 合成语料、方法测试夹具、评分标准与统一回归入口（evals/run.mjs）
+├── references/          # 8+1 种主方法、辅助镜头、脚本路由与数字民族志伦理规范
+├── scripts/             # 单一深模块 CLI（quali.mjs）与核心库（lib/）
 └── stages/              # 00–06 分阶段执行规则
 ```
 
 ### 回归测试
 
 ```bash
-node scripts/test_evidence_pipeline.mjs
-node scripts/test_no_review_surface.mjs   # 校验「CP0 留在对话、禁止调用 planners-review-core」
-node scripts/lib/planners-modules.test.mjs
+node evals/run.mjs
 ```
 
 </details>
@@ -148,4 +148,4 @@ node scripts/lib/planners-modules.test.mjs
 
 ## English Summary
 
-Planners Quali Box is an evidence-grounded qualitative research Skill for interviews, social posts, reviews, and open-ended responses. It inspects corpus viability, recommends one of eight canonical frameworks, waits for explicit user confirmation before coding, runs counter-evidence audits, and delivers Markdown plus an offline single-file HTML report.
+Planners Quali Box is an evidence-grounded qualitative research Skill for interviews, social posts, reviews, and open-ended responses. It inspects corpus viability, recommends one of 8+1 frameworks (eight canonical qualitative frameworks plus general Inductive Thematic Analysis), waits for explicit user confirmation before coding, runs counter-evidence audits, and delivers Markdown plus an offline single-file HTML report.

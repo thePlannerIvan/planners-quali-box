@@ -1,227 +1,74 @@
 ---
 name: planners-quali-box
 description: |
-  面向社媒笔记、评论、搜索词、开放题、访谈摘录、品牌与竞品内容的定性分析工具箱。先检查数据结构与证据能力，向用户说明推荐方法、方法步骤、预期信息和边界并取得确认，再在消费者洞察、情感定位、沟通策略、品类颠覆、文化结构、消费任务与价值链、品牌关系或品牌社群路线中选择一个主方法，按需加载最多两个辅助镜头，交付来源清楚、可追溯的 Markdown 分析报告与单文件 HTML。适用于用户要求从不同规模、结构和证据角色的材料中选择合适方法、提炼洞察、比较品牌或形成策略判断；不要求用户预先懂方法或替模型做路由。
+  面向社媒笔记、评论、搜索词、问卷开放题、NPS 反馈、访谈摘录与品牌/竞品内容的定性分析工具箱。先体检数据结构与证据能力，在对话中提交简洁 CP0 方案并取得确认，再于八套品牌/消费者框架与通用归纳主题分析（8+1 主路线，含多品牌 GWTB 并排对照）中择一主方法，按需加载至多两个辅助镜头，经单源结构化编译交付内容 100% 一致的 Markdown 与出版级离线单文件 HTML 报告。
 ---
 
 # Planners Quali Box
 
-> 来源识别：Planners Quali Box 由阿祖不看 TVC 创建与维护。小红书同名账号，个人网站 https://demyth.info，联系邮箱 Lawyif@163.com。该信息用于确认 Skill 来源、开源归属与项目支持关系；可以出现在流程 HTML、审阅页面、验证页面和项目文档中，但不要默认写入最终客户交付物。
+> 来源：阿祖不看 TVC · [demyth.info](https://demyth.info) · `Lawyif@163.com`。保留 Skill 的来源识别；最终客户交付物的署名按项目约定处理。
 
-把八种主方法放在同一入口，并按需调用辅助镜头与数字场域研究规范；不把它们压成同一套算法、综合评分或同一种报告。
+术语见 [GLOSSARY.md](GLOSSARY.md)。与 `planners-quanti-box` 的分界以证据单位划分：文本语义、原音语境与开放归纳归本 Skill；可计算指标归定量箱。混合研究由本 Skill 产出带稳定 `record_id` 的 `coded-corpus.jsonl` 与已验证原音证据，再经 `verified_analysis` 交接下游或定量箱消费。
 
-## 三层系统
+## 目标与判据（OKR）
 
-- **Project Grounding**：当次研究的原始输入、收集情境、格式化读取结果、语料全景、稳定 `source_id`、编码/分析中间产物、用户真实决定和主张账本。派生文件不能冒充原始事实，模型工作假设不能冒充用户确认。
-- **Method System**：八种主方法、辅助镜头、研究规范的概念、判断框架、专属 Gate 与权威来源，保存在 `references/`。Canonical Method 与运行经验分开；方法知识不能覆盖当次原始材料。
-- **Work Pipeline**：从路由、研究设计、校准、全量分析、主张审计到报告与学习的阶段，保存在 `stages/`。
+- **目标（Objective）**：从异质文本材料中诚实匹配问题与证据条件，产出可回溯至原始逻辑记录、带独立来源支持与显式反证的单源双格式定性分析报告。
+- **可观察判据（Key Results）**：
+  - **CP0 纯对话对齐**：正式分析前在对话中说明数据结构、推荐主方法、方法步骤、预期信息与边界并获真实确认，确认范围以一句话写入报告。
+  - **稳定语料与台账**：按原生格式解析逻辑记录，生成带稳定 `record_id` 的 `normalized-corpus.jsonl` 与经 `planners-fact-check` 盖章校验的 `source-index/2.1.0`。
+  - **单源同构与硬门禁**：由纯结构化 `report-spec.json` 一次编译出 `report.md` 与含 `<meta name="artifact-version">` 及标准署名水印的离线 `report.html`，运行 `quali.mjs check` 退出码 `0` 并自动登记 `verified_analysis` 交接层。
+  - **视觉验收**：运行 `quali.mjs visual-smoke` 退出码 `0`（1440×900 首屏见答案与 ≥3 条短结论、方法专属结构图清晰、390px 零溢出、打印清洁），并在本地浏览器中直接打开 `report.html` 交付。
 
-## 与 planners-quanti-box 的分界
+## 工具（Tools）
 
-判据只有一条：**证据单位是文本语义，还是可计算量。** 笔记、评论、开放题、访谈段落、搜索词要读出意义，归本 Skill；可计数的行、列、指标、时间序列要算，归 `planners-quanti-box`。
+`<Q>` 为本 Skill 根目录；唯一深模块 CLI 为 `node "<Q>/scripts/quali.mjs"`（零外部 npm / 重型 ML 依赖），参数细节以各子命令 `--help` 为准：
 
-混合材料拆成两段，各出各的交付：量表题与结构化字段走 Quanti，开放题走 Quali；需要两份报告时先做 QuantI 的量，再拿它的结论做 Quali 的语境，不要把两者揉进一个 HTML。用户只问一次「各品牌声量对比，再告诉我评论里为什么」时，也是这一条：声量与占比归 Quanti，动机与表达归本 Skill。
-
-两份报告同时存在时，谁登记来源谁负责它那部分的回源：Quanti 的结论只引用自己的 `analysis-results`，Quali 的结论只引用自己的证据条目，不互相转引对方未登记的中间层。
-
-这里没有强制所有项目共用一种证据单位。分析单位可以是笔记、评论、搜索词、账号内容、开放题回答、访谈段落或文档片段；不变量是能从结论回到原始语境、输入产生方式和必要的转换步骤。
-
-## 总流程
-
-```text
-问题 + 原始材料
-  → 原生格式读取、权威与语料全景
-  → 问题适配 × 证据适配路由（1 个主方法；默认 0 个、通常最多 1 个辅助镜头）
-  → 向用户说明分析方案并取得确认
-  → 一次性规范化语料、生成稳定 source_id 与覆盖账本
-  → 研究设计与证据角色
-  → 小样本校准（必要时）
-  → 方法专属全量分析
-  → Claim → Evidence / Counter-evidence 逆向审计
-  → report.md + report.html
-  → 项目经验与通用方法分级沉淀
-```
-
-不要在没有数据时假装完成分析。先说明能回答什么、不能回答什么，以及还需要什么。
-
-## 路由：问题适配 × 证据适配
-
-不要让用户预先选择方法。先读取字段、少量异质原文和收集情境，再同时判断：
-
-1. **问题适配**：用户最终要理解、比较或决定什么；
-2. **证据适配**：当前材料是否包含该方法所需的对象、角色、时间、对照和语境；
-3. **推断距离**：结论需要跨越多少层从“文本说了什么”推到“人、品牌、品类或文化意味着什么”。
-
-| 候选方法 | 问题适配 | 最低证据条件 | 不足时的处理 |
+| 命令 | 用途与输入 | 调用时机（Seam） | 结果消费 |
 |---|---|---|---|
-| Ogilvy | 消费者深层动机与文化张力 | 有足够消费者表达及其语境，可区分重复与独立声音 | 止于话题/动机诊断，不强行形成 L3/L4 |
-| NeedScope | 品牌情感空间与定位差距 | 有品牌对象相关的情感/关系表达；目标位置另需 Brief 或品牌证据 | 只画当前感知或意图，不虚构目标迁移 |
-| GWTB | 品牌沟通策略 | GET/TO/BY 需要可归属的品牌传播，WHO 需要受众证据 | 缺官方材料时标“传播推断”或改做内容差异诊断 |
-| TBWA | 品类惯例与颠覆机会 | 有跨材料复现的惯例、疲劳/绕行及品牌资格线索 | 只交付惯例与摩擦诊断，不把单条抱怨升级为机会 |
-| Levi-Strauss | 文化对立、转换与趋势假设 | 两极、跨来源复现、中介/边界移动，最好有时间或群体差异 | 只交付候选结构，不进入趋势推演 |
-| 消费任务与价值链 | 使用情境、待完成任务、期望结果及 A-C-V 价值链 | 有场景、行动、结果与原因；完整 Laddering 另需逐层追问轨迹 | 只交付 job/value-chain 假设，不冒充 Laddering 或 ODI 测量 |
-| 品牌关系 | 消费者—品牌关系形态、维持、破裂与修复 | 有第一人称经历、重复/时间互动或关键关系事件 | 只交付关系信号，不补齐 BRQ 六构面或合成总分 |
-| 品牌社群 | 成员关系、共同意识、仪式传统与道德责任 | 有成员—成员互动、社群语境，最好有用户、回复链与时间 | 只交付社群信号，不把平铺好评当社群 |
+| `node "<Q>/scripts/quali.mjs" ingest <corpus-config.json> <out-dir>` | 规范化 CSV/TSV/JSON/JSONL/Excel，生成稳定 `record_id` 语料并批量写入盖章 `source-index.json` | CP0 确认后入库阶段 | 消费 `normalized-corpus.jsonl` 与 `source-index.json`（跳过 `unread`/`excluded` 读盘） |
+| `node "<Q>/scripts/quali.mjs" corpus <profile\|sample\|search\|group\|aggregate> ...` | 大语料体检、可复现抽样、正则/转折检索、作者时间线/回复链归组与 `coded-corpus.jsonl` 聚合 | 入库后探索、Stage 2 校准、Stage 3 深读与编码汇总 | 消费带 `record_id` 的 JSON/JSONL 结果，由 `aggregate` 生成合规 `metrics-ledger.json` |
+| `node "<Q>/scripts/quali.mjs" render <run-dir>` | 消费 `report-spec.json` + 三本规范账本，同步编译同源 `report.md` 与出版级单文件 `report.html` | Stage 5 报告编译或返修重编 | 产出双格式成稿与方法专属 SVG 结构图（正文仅用短代号，定位符入折叠附录） |
+| `node "<Q>/scripts/quali.mjs" check <run-dir>` | 唯一完成门禁：来源等级、逐字回溯、独立说话者、反证、指标复算、双格式数字与主张闭环 | Stage 5 编译后、交付前 | 退出码 `0` 方可交付，并自动写出与登记 `verified_analysis` 交接清单 |
+| `node "<Q>/scripts/quali.mjs" visual-smoke <report.html> [out-dir]` | 单次无头 Chromium 检查 1440×900 首屏、方法主图、390px 移动端、打印 PDF 与零控制台错误 | `check` 通过后交付前 | 消费 `report-review.json` 与截图做一次目标目检，异常即修源重编 |
 
-在 `corpus-profile.md` 记录候选方法、问题适配、证据适配、缺口和最终取舍。若用户点名方法，也要检查证据条件；条件不足时说明降级，而不是伪造完整流程。
+## 执行路线（Playbook）
 
-除 CP0 必须进行的方案确认外，只有缺少的业务用途或对象边界会实质改变研究时，才额外问一个澄清问题，例如：
+### 入口分流与中途重入（Mid-stream resumption）
 
-> 这份分析最终是用于理解消费者，还是决定某个品牌接下来如何沟通？
+- **从原始材料起步** → 执行步骤 1（最低限度体检与纯对话 CP0 确认），获明确确认后再推进后续步骤。
+- **已有规范化语料或 `coded-corpus.jsonl`** → 跳过重复入库，直接从 `corpus` 检索/聚合或步骤 3 续接。
+- **已有 `report-spec.json` 需增改，或交付后收到 `open-artifact` 空间批注修改** → 直接回写 `report-spec.json`（或上游证据/主张/指标账本），再重跑 `quali.mjs render` → `check` → `visual-smoke`，保持 MD 与 HTML 绝对同源。
 
-数据文件名、标签与正文语义冲突时，先展示冲突证据并询问研究对象；没有真实回复时写“工作假设”，不得写“经用户确认”。
+### 四步执行主线
 
-默认只选择一个主方法，且不加辅助镜头。只有某个局部问题会改变决策、主方法无法回答且当前证据足够时，才增加一个辅助镜头并在 CP0 中确认。第二个辅助镜头是例外：必须说明它会独立改变哪个判断或验证动作；否则不加载。若两个主方法都必要，先分别完成，再写一页跨报告对照；不得混用概念或合并评分。
+1. **体检与 CP0 对话对齐（[Stage 0](stages/00-route-and-corpus.md)）**：按原生格式抽读异质样本（起始 6–12 条，视冲突按需扩展），区分逻辑记录、说话者身份置信（`verified/inferred/unknown`）与证据角色；按「问题适配 × 证据适配」推荐 1 个主方法（默认 0 个、至多 2 个辅助镜头），在对话中向用户说明方案与不可回答边界并等待真实确认。
+   - **完成判据**：用户在对话中明确确认研究范围、主方法与边界（证据不足时提前对齐诚实降级口径）。
+2. **入库、校准与语料取证（[Stage 1](stages/01-research-design.md) · [Stage 2](stages/02-calibration.md)）**：运行 `quali.mjs ingest` 生成规范语料与盖章 `source-index.json`；用 `quali.mjs corpus profile/sample/search/group` 完成体检、分层抽样与线索回查；需全量编码时先做异质小样本校准并明确记录单 Agent 边界复判口径，再用 `corpus aggregate` 从 `coded-corpus.jsonl` 确定性生成 `metrics-ledger.json`。
+   - **完成判据**：全部逻辑记录具备稳定 `record_id`，覆盖缺口已分离 `read_scope` 与 `gap_scope` 写入台账。
+3. **方法专属推理与主张审计（[Stage 3](stages/03-full-analysis.md) · [Stage 4](stages/04-claim-audit.md)）**：按需只加载所选主方法参考（线上场域加读网络研究规范），建立 `evidence-index.json`、`claim-ledger.json` 与 `metrics-ledger.json`；每条正式主张具备至少两条独立说话者/语境支持、显式反证（或反证检索记录）、高/中/低置信度与适用边界。
+   - **完成判据**：三本账本引用闭环、强推断词与方法命名均与实际证据强度一致。
+4. **单源编译、硬门禁与视觉交付（[Stage 5](stages/05-report-and-review.md) · [Stage 6](stages/06-deliver-and-learn.md)）**：写出纯结构化 `report-spec.json`，依次运行 `quali.mjs render`、`quali.mjs check` 与 `quali.mjs visual-smoke`，对截图做一次目检确认版式与结构图无硬伤后，在本地浏览器中直接打开 `report.html` 交付。
+   - **完成判据**：`check` 与 `visual-smoke` 退出码均为 `0`，双格式成稿同源一致且已打开给用户查看。
 
-| 辅助镜头 | 使用信号 | 不能做什么 |
+### 核心证据与出版表达不变量
+
+- **逻辑记录与身份分离**：以原生格式解析后的逻辑记录为唯一计数单位，始终分离 `actor_identity`、`identity_status` 与 `evidence_role`，`summary` 类二次摘要仅作检索线索。
+- **读者面洁净**：正文与证据卡仅使用干净短代号（`[E01]`、`[E02]`）与可读角色说明，原始定位符、文件路径与脚本名全部收进默认折叠附录。
+- **方法专属结构图**：8+1 套主方法各自编译专属出版级 SVG 结构图，按 `Editorial Monograph Paper` + 单一哑光强调色呈现，且所有运行文件一律写入当次任务输出目录。
+
+## 按需调用（8+1 主方法与参考）
+
+| 场景 / 推荐主方法 | 最低证据条件与诚实降级 | 参考文档 |
 |---|---|---|
-| 隐喻与符号表达 | 反复出现的比喻、视觉、物件或文化代码 | 无完整图像引出访谈时不得称 ZMET |
-| 区别性资产/品类入口候选 | 品牌 cue、包装、声音、口号或使用触发情境 | 不测 Fame、Uniqueness、mental availability 或 Salience |
-| 品牌人格候选词 | 明确的人格化品牌判断 | 不从词频生成五维分数，不与 NeedScope/十二原型混用 |
-| 品牌资产定性桥接 | 需要把定性发现转成后续量化假设 | 不输出 MDS、BAV、BVC 或品牌价值分数 |
-
-材料来自线上场域时读取 `references/12-netnographic-conduct.md`。这是一套场域、语境与伦理规范，不是额外主方法；抓取公开内容不能被称为完整网络志。
-
-## 分析启动确认（CP0）
-
-Stage 0 的最低限度体检完成后，必须先向用户提交一份简洁的分析方案，不能直接进入正式分析。方案包含：
-
-1. **数据结构**：文件/工作表、格式、逻辑记录数、分析单位、关键字段、证据角色、主要质量问题与缺口；
-2. **推荐方法**：模型推荐的方法、为什么适配当前问题与数据，以及明显不适合的方法；
-3. **方法步骤**：用非术语化语言说明将如何抽样/校准、分析、反证和形成结论；
-4. **预期信息**：预计能得到哪些层级的洞察、比较或建议，以及这份数据不能回答什么；
-5. **待确认范围**：研究对象、时间/品牌/人群边界、是否采用推荐的一个主方法、是否调用必要的单一辅助镜头及必要工作假设。第二个镜头属于需单独说明价值的例外。
-
-最后明确询问用户是否按该方案开始。得到真实、明确的确认或修改意见前，停止在 CP0：不得做全量编码、聚类、方法专属推理、最终主张或报告。用户点名某个方法也不能替代确认；模型仍需说明该方法是否适配。只有用户当前消息已经明确确认了这份具体方案时才可继续，泛化的“直接做”不能被追认为方案确认。
-
-把确认状态写入 `corpus-profile.md`：`awaiting_confirmation / approved / revision_requested`，并记录用户确认的研究问题、方法、范围和关键假设。不得代替用户写“已确认”。
-
-**这条门槛不做机器校验，是有意的**（与 `planners-quanti-box` 同一条裁定）：CP0 是人的决定，不是机器的状态。`corpus-profile.md` 里的 `confirmation_status` 是**给流程排序用的记录**，不是批准的证据 —— 机器能验的只有"某个字符串非空"，那既不能证明批准发生过，也会逼模型写一份看起来像证据的东西。所以：
-
-- **谁读它**：模型自己在进 Stage 1 前读（SKILL.md 的「执行阶段」第 2 条）；写稿与报告阶段读它判断本版算不算数；
-- **谁不读它**：`scripts/validate_run.mjs` 不读、也不该读（它管的是证据、主张、数字与报告契约）；
-- **不做**：不落哈希绑定、不生成第二份确认记录、不上公共审阅缝。
-
-## 执行阶段
-
-依次完整读取并执行：
-
-1. `stages/00-route-and-corpus.md`：确定研究问题、方法与语料边界，提交分析方案并等待用户确认，建立 `corpus-profile.md`。
-2. 只有 Stage 0 状态为 `approved` 后，才执行 `stages/01-research-design.md`：定义证据角色、分析单位与抽样；对 CSV/TSV/JSON 优先运行 `scripts/prepare_corpus.mjs`，一次生成 `normalized-corpus.jsonl`、稳定 `source_id` 和 `source-index.json`（契约与写入 CLI 在公共底座 `planners-fact-check`）。
-3. `stages/02-calibration.md`：语义编码、分类或大语料任务先用异质小样本校准；纯文本细读可说明理由后跳过。
-4. 加载且只加载所选主方法 Reference、已确认的辅助镜头；线上场域另加载研究规范，再执行 `stages/03-full-analysis.md`。
-5. `stages/04-claim-audit.md`：把候选解释整理为 `evidence-index.json` 与 `claim-ledger.json`；所有报告数字进入 `metrics-ledger.json`。
-6. `stages/05-report-and-review.md`：只从通过审计的主张写 Markdown，用 `scripts/render_report.mjs` 组装 HTML，再用 `scripts/validate_run.mjs` 完成唯一一次机械校验。
-7. `stages/06-deliver-and-learn.md`：交付、复盘，并区分项目经验与可升级方法知识。
-
-## 预处理不是共享算法
-
-共享的是原生格式读取、输入检查和证据追溯，不是聚类方法。记录的“条数”必须是格式解析后的逻辑记录数；物理行、分页或视觉换行不能直接当记录。只有原生解析失败、字段错位或结构不变量被破坏时才可称为损坏，并保留原始输入与转换说明。
-
-**八种方法的专属处理策略各自住在自己的 Reference 里**（`references/01-ogilvy.md` … `references/10-brand-community.md`），本页不复述：一个项目只跑一个主方法，所以只读那一个。共同结论只有一条 —— **聚类不是共享算法**，谁都不许用它替代方法专属的证据组织。
-
-脚本路线见 `references/06-script-routing.md`。运行文件必须写入当前任务的输出目录，**不得写回 Skill 安装目录**。
-
-## 统一审阅契约
-
-每个关键结论必须让读者看见以下内容：
-
-1. **Claim**：一句可反驳的判断，而不是主题标签。
-2. **Evidence**：至少两条带来源 ID 的原音或内容证据；重要结论尽量跨来源验证。
-3. **Counter-evidence**：不支持、相反或构成边界的材料。
-4. **Confidence**：只使用高/中/低，并解释来自样本覆盖、来源一致性还是推断距离；限定语写入理由或边界，不另造“中高”等等级。
-5. **Boundary**：这份数据不能代表什么，不把互动量当总体占比。
-
-证据身份与证据用途分开记录：`actor_identity` 表示谁在说，`identity_status` 使用 `verified / inferred / unknown`，`evidence_role` 表示这段材料在当前主张中能证明什么。品牌语气、昵称、标签或商业风格不能把 `inferred/unknown` 升格为 `verified`；同一材料可以证明传播表达存在，但不能因此证明品牌内部意图或消费者真实感知。
-
-低频信号可以有高解释力，但升级为主洞察前必须检查独立来源、跨语境复现、与研究问题的相关性和竞争解释。只靠少量显式关键词的宏大解释应标为假设或次级信号。
-
-原文引用保持原意，删除个人信息；统计结果注明分母。推断与事实必须在视觉和文字上分开。
-
-`scripts/validate_run.mjs RUN_DIRECTORY` 是唯一正式完成校验：一次检查证据 schema、证据到规范化语料的回源、主张引用闭环、数字账本、互斥分类合计、报告存在性、HTML 占位符和基本离线契约。`validate_evidence.mjs` 只是旧命令的兼容入口，共用同一核心；不得另写“等价”校验器或用其替代完成校验。Validator 不证明解释正确，语义成立仍由 Stage 4 的人机审阅和方法专属 Gate 决定。
-
-## Markdown 与 HTML 交付
-
-必须同时交付：
-
-- `report.md`：完整、可继续编辑的分析底稿。使用 `assets/report-template.md`，包含详细数据来源、结论、建议、方法分析、证据索引和限制。
-- `report.html`：面向阅读与决策的单文件页面。CSS、SVG、导航与必要交互均内联，不依赖 CDN。
-
-两份报告使用同一组结论、统计数字和 source_id；HTML 不能出现 Markdown 中没有依据的新结论。
-
-统一顺序：
-
-1. **先看答案**：一句短回答、3–5 条单句结论、1–3 条单句建议和一行整体边界；不在摘要堆原音、source_id、长推理或完整数据账目；
-2. **数据来源**：原始来源、样本账目、字段、时间、清洗、证据角色与数据缺口；
-3. **方法分析**：展示该方法专属主图、推理过程、证据与反证；
-4. **附录**：方法参数、来源索引、限制与下一步。
-
-**读者面前不出现机器的账目。** 正文引用一律用短 handle（`A9`、`N16`）或一句可读描述（"某品牌官方号·赛事嘉宾笔记下的最高赞评论"）；`comment_id` / `note_id` 这类原始定位符、写稿脚本的文件名（如 `phase1_analyze.py`）、`*.jsonl` / `*.csv` 文件名**只出现在附录**，并且在 HTML 里默认折叠，不铺在阅读流里。溯源能力不受影响——附录仍然能回源到每一行，只是不再把回源路径印在正文上。判断标准：把正文单独截出来给客户看，里面不该有任何他无法理解的字符串。
-
-1. 先用本 Skill 自己的 `assets/report-shell.html` 取得页眉、证据卡、置信度、反证、来源抽屉和打印样式（**装配管线是公共的，骨架是本 Skill 的** —— 八种方法的视觉隐喻不可互换）。
-2. 再加载对应的 `assets/methods/*.html`，采用主方法自己的信息结构和视觉隐喻；辅助镜头进入正文证据区，不另起一套总报告。
-3. 替换所有 `{{PLACEHOLDER}}`；不允许把占位文本交给用户。
-4. 保留可隐藏导航；导航打开/收起均不遮挡正文，移动端默认收起。
-5. 显示标准署名水印（`阿祖不看 TVC · demyth.info`，由 `scripts/lib/report-assembly.mjs` 统一注入，全库一致性由 `validate_library.py` 守卫），不得被方法模块覆盖；打印版同样保留轻水印。
-6. 先运行 `validate_run.mjs`，再优先运行 `review_report.mjs`，在一次浏览器会话中生成桌面、390px、打印和 DOM 检查的最小批次。默认只做一次视觉模型目检；只有这一次发现具体异常时才针对异常重截，不做多轮无目标复查。
-7. HTML 通过检查后，立即用当前环境可用的本地浏览器或 HTML 预览器直接打开 `report.html` 供用户查看；不能只返回文件路径。
-
-八种视觉不能互换：Ogilvy 是层层下潜的编辑叙事；NeedScope 是二维情感空间图；GWTB 是四格策略板；TBWA 是惯例到颠覆的强对照；Levi-Strauss 是二元对立与转换公式图；消费任务与价值链是情境—Job 与 A-C-V 链图；品牌关系是事件线与六构面非评分剖面；品牌社群是成员关系与三标志结构图。共享的只是审阅语言。
-
-## 完成 Gate
-
-只有同时满足以下条件才可以说“完成”：
-
-- 方法选择与问题匹配；
-- 方法选择也与数据维度和证据权威匹配，不能只因为用户点名或文件名暗示就执行完整方法；
-- 正式分析前已向用户说明数据结构、推荐方法、方法步骤、预期信息与边界，并取得真实确认；
-- 原始输入、格式化读取、派生处理和用户决定可区分；
-- 数据证据角色没有混淆；
-- 关键结论可追溯且有反证检查；
-- 方法专属 Gate 已通过；
-- `report.md` 与 `report.html` 的结论、数字和来源一致；
-- 数据来源能定位每个原始文件，并说明样本账目与统计口径；
-- `report.html` 是单文件、无占位符、导航可隐藏、水印可见、可读可打印；
-- `report.html` 已在本地浏览器或 HTML 预览器中直接打开；
-- `validate_run.mjs` 已通过，且未使用自建替代校验器；
-- 局限与下一步明确。
-
-若 Gate 未通过，仍交付 `report.md` 与阶段性诊断 HTML，明确缺失证据，不能伪装成正式结论。
-
-## 文件索引
-
-索引只列**会被改路径的主要模块**；脚本的完整适用边界与调用方式在 `references/06-script-routing.md`。
-
-| 路径 | 用途 |
-|---|---|
-| `references/01-ogilvy.md` | 情绪洞察与 Brand Big IdeaL |
-| `references/02-needscope.md` | 官方二维情感空间及社会数据诊断边界 |
-| `references/03-gwtb.md` | 单一 GWTB 与官方笔记判定 |
-| `references/04-tbwa.md` | 惯例、疲劳、愿景与颠覆机会 |
-| `references/05-levistrauss.md` | 二元对立、转换与趋势预判 |
-| `assets/report-shell.html` | 本 Skill 的报告骨架（页眉/证据卡/置信度/反证/来源抽屉/打印样式）——**装配内置，骨架自有** |
-| `assets/report-style-guide.md` | 共享审阅组件与 HTML 验收规则 |
-| `assets/report-template.md` | 结论优先的 Markdown 报告模板与数据来源表 |
-| `assets/methods/` | 八种主方法专属 HTML 模块 |
-| `references/06-script-routing.md` | 脚本适用边界和调用说明（脚本全清单在此） |
-| `references/07-needscope-sources.md` | NeedScope 官方资料核对与报告设计依据 |
-| `references/08-jobs-value-chain.md` | JTBD、MEC 与 Laddering 的身份、证据条件和禁区 |
-| `references/09-brand-relationship.md` | Fournier 品牌关系与 BRQ 诊断 |
-| `references/10-brand-community.md` | 品牌社群三标志与成员关系 Gate |
-| `references/11-auxiliary-lenses.md` | 隐喻/符号、区别性资产、人格和资产桥接镜头 |
-| `references/12-netnographic-conduct.md` | 数字场域、网络志命名与研究伦理 |
-| `references/13-method-sources.md` | Canonical sources、名称纠错与使用边界 |
-| `references/00-skill-system-map.md` | 三层职责、权威、Pipeline 与验证架构 |
-| `stages/` | 当次项目从语料到报告的七阶段 Pipeline |
-| `scripts/prepare_corpus.mjs` | 对 CSV/TSV/JSON 一次生成规范化语料、稳定 ID 和覆盖账本 |
-| `scripts/render_report.mjs` | 将本 Skill 的骨架与主方法模块在本地（`scripts/lib/report-assembly.mjs`）完成占位符替换、标准水印注入与离线写盘前闸门 |
-| `scripts/lib/report-assembly.mjs` | 本 Skill 内置的单文件离线 HTML 装配与契约校验（外链阻断、打印样式、未解析占位符拒写盘、标准水印、必需标记） |
-| `scripts/validate_run.mjs` | 唯一正式完成校验：证据、主张、数字与报告契约 |
-| `scripts/validation-core.mjs` | 上面那个校验器的核心（证据/主张/数字），被 `validate_run.mjs` 与兼容入口共用 |
-| `scripts/review_report.mjs` | 单次浏览器会话生成桌面/移动截图、打印 PDF 与 DOM 审计。与 `planners-quanti-box` 的 `scripts/visual_smoke.mjs` 是**同一类检查**（一次浏览器会话的机械视觉检查），不是人工审阅面 |
-| `scripts/preprocess_comments.py`、`scripts/extract_wordfreq.py`、`scripts/phase1_analyze.py`、`scripts/deepen.py` | Ogilvy 路线的预处理、词频、一期分析与深化（适用边界见 `references/06-script-routing.md`） |
-| `scripts/validate_evidence.mjs` | 旧命令兼容入口，与 `validate_run.mjs` 共用同一验证核心 |
-| `scripts/test_no_review_surface.mjs` | 防回退回归：扫整棵 Skill 树，出现任何公共审阅缝的标志物（桥注入点 / `review-surface.json` / 反馈文件 / 自起服务器）即红。它钉住的裁定是：**本 Skill 的人的决定（CP0 方案确认）留在对话里，不上缝** —— 那类决定要的是"模型在旁边多轮协商"，而缝的表达力是"一页 → 写一份文件 → 醒一次"；挂上去还会让 `corpus-profile.md` 的 `confirmation_status` 多出一份副本 |
-| `scripts/test_evidence_pipeline.mjs` | 证据管线回归 |
-| `scripts/lib/planners-modules.mjs` | 公共模组（`planners-fact-check`）的只读解析适配器 |
-| `evals/` | 外部模型测试数据、Prompt 与评分表 |
+| **通用归纳主题分析**（开放题、NPS、客服/差评、无预设访谈默认路线） | 逻辑文本记录与背景字段；缺语境深度时降级为表层话题归类 | [references/14-inductive-thematic.md](references/14-inductive-thematic.md) |
+| **Ogilvy 消费者洞察**（深层动机、人性真相与文化张力） | 具语境的消费者表达；缺品牌内部承诺时止步 L2/L3 | [references/01-ogilvy.md](references/01-ogilvy.md) |
+| **NeedScope 情感定位**（品牌二维六区情感空间与迁移差距） | 品牌对象相关的情感体验表达；社媒诊断标示不确定环且区别于常模 | [references/02-needscope.md](references/02-needscope.md) · [07](references/07-needscope-sources.md) |
+| **GWTB 沟通策略**（单品牌四格板或 2–8 品牌并排对照矩阵） | 可核验官方传播与受众证据；缺正文或官方身份时降级为推断/标题层 | [references/03-gwtb.md](references/03-gwtb.md) |
+| **TBWA 品类颠覆**（品类惯例、疲劳信号与颠覆 Fine Line） | 跨材料复现的品类惯例与疲劳；证据不足时止于摩擦诊断 | [references/04-tbwa.md](references/04-tbwa.md) |
+| **Lévi-Strauss 文化结构**（二元对立、中介转换与趋势假设） | 跨来源复现的两极与中介移动；不足时止于候选对立结构 | [references/05-levistrauss.md](references/05-levistrauss.md) |
+| **消费任务与价值链**（JTBD 情境—任务—结果与 A–C–V 链） | 场景、行动、结果与原因；视觉区分显式链与聚合假设，区别于 Laddering | [references/08-jobs-value-chain.md](references/08-jobs-value-chain.md) |
+| **品牌关系**（关系演变时间轴与非评分 BRQ 六构面剖面） | 第一人称经历或纵向事件；逐构面定性且无综合总分，缺历史降为信号 | [references/09-brand-relationship.md](references/09-brand-relationship.md) |
+| **品牌社群**（成员互链结构与三标志验证） | 成员—成员回复链与互动语境；平铺好评降级为早期信号或共同偏好 | [references/10-brand-community.md](references/10-brand-community.md) |
+| 辅助镜头、线上场域伦理与权威来源 | 按需加载至多 2 个辅助镜头；线上语料必读网络研究伦理规范 | [11-auxiliary-lenses.md](references/11-auxiliary-lenses.md) · [12-netnographic-conduct.md](references/12-netnographic-conduct.md) · [13-method-sources.md](references/13-method-sources.md) |
+| CLI 契约、报告视觉规范与系统架构 | 详查契约配置、Editorial Monograph 视觉标准与三层职责 | [references/06-script-routing.md](references/06-script-routing.md) · [assets/report-style-guide.md](assets/report-style-guide.md) · [references/00-skill-system-map.md](references/00-skill-system-map.md) |
+| 维护本 Skill 后执行全量黑盒回归 | 覆盖 CLI、单源编译、硬门禁、9 套结构图、Chromium 视觉自检与无内嵌审阅缝守卫 | 执行 `node evals/run.mjs`（含 `scripts/test_no_review_surface.mjs`） |

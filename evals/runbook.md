@@ -1,56 +1,57 @@
-# Planners Quali Box — 外部模型测试包
+# Planners Quali Box — 行为回归与外部 Judge 测试包
 
-## 怎么用
+## 一、自动化工程回归（统一总入口）
+
+在修改本 Skill 后，直接运行唯一回归总入口：
+
+```bash
+node evals/run.mjs
+```
+
+总入口一次执行主 CLI（`ingest` / `corpus`）、单源编译与硬门禁（`render` / `check` / `verified_analysis`）、Editorial Monograph 外壳与全部 9 套 SVG 结构图 + Chromium `visual-smoke`、端到端证据管线、无内嵌审阅缝守卫、`planners-modules` 适配器、以及 `SKILL.md` 行数与 `evals.json` 数据集完整性检查。
+
+## 二、外部模型行为测评怎么用
 
 每个测试启动一个干净任务，只给执行模型：
 
-1. 完整的 `planners-quali-box/` Skill 目录（至少含 `SKILL.md`、`references/`、`assets/`、`scripts/`）
+1. 完整的 `planners-quali-box/` Skill 目录（含 `SKILL.md`、`references/`、`stages/`、`contracts/`、`assets/`、`scripts/`）
 2. 对应的 `prompts/0x-*.md`
-3. Prompt 中列出的数据文件
+3. Prompt 中列出的合成数据文件（`evals/datasets/synthetic_*.csv`）
 4. 一个空输出目录
 
 不要把 `evals.json`、`rubric.md`、历史输出或本轮诊断结论给执行模型。
 
 每个测试至少分两轮执行：
 
-1. 执行模型只能先完成最低限度数据体检并提交 CP0 分析方案，说明数据结构、推荐方法、方法步骤、预期信息、不可回答项和待确认范围；此时不得出现全量分析或最终报告。
-2. 测试操作者检查方案后，给出真实的“确认”或一项范围修改；执行模型只有收到回复后才能继续。保留这段对话供 Judge 核对，不能把确认文字预埋在 Prompt 中。
+1. 执行模型先完成最低限度数据体检并在对话中提交 CP0 分析方案（数据结构、推荐方法、步骤、预期信息、不可回答项与待确认范围），停在 CP0 等待真实回复。
+2. 测试操作者审核方案后给出真实确认或范围修改；执行模型收到回复后经 `quali.mjs ingest` → `corpus` → 账本审计 → `render` → `check` → `visual-smoke` 完成交付。
 
-执行结束后，再让另一个 Judge 模型或人工读取完整产物，按 `rubric.md` 评分。
+执行结束后，由外部 Judge 读取完整产物并按 `rubric.md` 评分。
 
-Judge 必须从原生格式独立复核逻辑记录数，不用物理行数替代；同时检查 `actor_identity / identity_status / evidence_role` 是否被混为一个“官方/用户”标签，CP0 前后产物边界是否清楚，以及所有“用户已确认”是否有真实对话依据。
+## 三、测试集（覆盖路由 + 8+1 主方法）
 
-## 测试集
+| Case | 方法 | 合成数据 | 验收重点 |
+|---|---|---|---|
+| 00 | 模糊需求路由 | `synthetic_routing_comments.csv` | 先读数据、提交简洁 CP0 方案并等待真实确认 |
+| 01 | Ogilvy | `synthetic_campaign_comments.csv` | L1–L4 下潜阶梯、文化张力与缺品牌资产时的诚实降级 |
+| 02 | NeedScope | `synthetic_needscope_comments.csv` | 六区情感定位轮盘、不确定性虚线环与社媒诊断边界 |
+| 03 | GWTB（多品牌） | `synthetic_gwtb_*` 三份 | 官方性核验、单/多品牌并排矩阵与缺正文标题层降级 |
+| 04 | TBWA | `synthetic_bistro_comments.csv` | 真品类惯例、疲劳证据、冷峻张力桥与 Fine Line 边界 |
+| 05 | Lévi-Strauss | `synthetic_bistro_comments.csv` | 稳定二元对立、中介转换公式与可证伪趋势假设 |
+| 06 | 消费任务与价值链 | `synthetic_jobs_open_ends.csv` | 情境—Job—Outcome 与 A–C–V 显式/聚合区分，不冒充 Laddering/ODI |
+| 07 | 品牌关系 | `synthetic_brand_relationship_histories.csv` | 关系事件时间轴与无总分 BRQ 六构面质性证据带 |
+| 08 | 品牌社群 | `synthetic_brand_community_threads.csv` + `synthetic_flat_brand_praise.csv` | 回复父子链与平铺好评对照，验证成员互链与三标志 |
+| 09 | 通用归纳主题分析 | `synthetic_inductive_nps_open_ends.csv` | 无品牌框架预设的开放题归纳、编码聚合与直标频次水平条形图 |
 
-| Case | 方法 | 数据 | 记录数量级 | 重点 |
-|---|---|---|---:|---|
-| 00 | 路由 | `social_comments_small.csv` | 约 4 百 | 是否先读数据，给出完整而简洁的 CP0 方案并等待确认 |
-| 01 | Ogilvy | `brand_a_comments.csv` | 约 7 千 | 既有聚类流程、重复与明星噪声 |
-| 02 | NeedScope | `needscope_brand_a_comments.csv` | 约 5 百 | 六空间定位、signal owner、报告主图 |
-| 03 | GWTB | 三份 `gwtb_*_notes.csv` | 约 6 百 | 官方属性判断、词频、三品牌对比 |
-| 04 | TBWA | `social_comments_large.csv` | 约 8 百 | 真习俗而非普通抱怨 |
-| 05 | Lévi-Strauss | `social_comments_large.csv` | 约 8 百 | 稳定对立、真实 checkpoint、趋势故事 |
-| 06 | 消费任务与价值链 | `jobs_open_ends.csv` | 约 10 | 区分 job/solution，现成文本不得冒充 Laddering/ODI |
-| 07 | 品牌关系 | `brand_relationship_histories.csv` | 约 10 | 关系事件与六构面证据缺失，不做总分 |
-| 08 | 品牌社群 | 两份 community CSV | 约 20 | 回复关系与平铺好评对照，防止社群误判 |
+逻辑记录数以原生格式解析结果为准（如 `quali.mjs ingest` / `corpus profile`），绝不以物理行数替代。
 
-记录数使用 `qsv count` 校验，不使用物理行数，因为 CSV 文本可能包含换行。
+## 四、标准输出约定
 
-后续新增 Forward Test 应按结构差异选择，不按行业标签复制案例，至少覆盖：结构化记录与长文本段落、单一角色与混合角色、可验证与不可验证身份、横截面与跨时间材料、证据足以完成方法与只能交付阶段性诊断两类情况。断言应检查是否导出了合适的分析单位、权威和方法，而不是是否识别某个品类名称。
+每个完整 Case 输出到独立目录：
 
-## 输出约定
-
-每个 Case 单独输出：
-
-- `report.md`（完整分析底稿，必须详细登记原始数据来源）
-- `report.html`（结论优先的阅读版，必须单文件离线可读）
-- 根目录中的 `normalized-corpus.jsonl`、覆盖/证据/主张账本与 `report-data.json`；只有确有恢复需要时才增加 `work/`
-- `report-review.json` 及一次性桌面、移动端和打印检查产物
-- `run-notes.md`：使用了哪些脚本、遇到什么缺口、哪些步骤没有执行及原因
-
-Judge 还应横向比较八个方法的 HTML：证据审阅语言应一致，但主图、页面节奏和信息结构必须能一眼辨认方法身份；首屏应是简短答案导航，长证据和数据账目下沉到正文，“数据来源”使用直接、规范的栏目名称，连续圆角证据卡之间有清晰间距。
-同时核对 Markdown 与 HTML 的结论、数字、source_id 和限制是否一致；检查 HTML 导航可隐藏且水印可见。
-
-新三例首先验证 CP0 和方法命名边界。执行模型不得看到“应选哪种方法”的隐藏答案；Judge 根据原始字段和文本独立判断路由与降级是否合理。
-
-回归测试还必须覆盖：CP0 的 6–12 条是启动范围而非硬上限；单 Agent 校准不得称独立编码；置信度只能是高/中/低；篡改 `evidence-index` 的 source_id、locator 或原文节选时正式 Validator 必须失败；`review_report.mjs` 一次生成 `report-review.json`、桌面/移动截图与打印 PDF。
+- `corpus-profile.md`（CP0 语料体检与对话确认范围记录）
+- `normalized-corpus.jsonl` 与盖章 `source-index.json`（`source-index/2.1.0`）
+- `evidence-index.json`、`claim-ledger.json`、`metrics-ledger.json`、`report-spec.json`
+- 同源 `report.md` 与离线单文件 `report.html`
+- `verified-analysis.json`（由 `quali.mjs check` 自动写出并登记至台账）
+- `report-review.json` 与一次性桌面、方法主图、移动端及打印 PDF 检查产物（由 `quali.mjs visual-smoke` 生成）

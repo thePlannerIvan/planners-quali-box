@@ -1,0 +1,1283 @@
+#!/usr/bin/env node
+/**
+ * Black-box contract & behavior tests for `quali.mjs render`, `quali.mjs check`,
+ * 8+1 method templates (including inductive-thematic & multi-brand GWTB),
+ * canonical 4-schema validation, hard qualitative gates, and verified_analysis handoff.
+ */
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { moduleScript } from './lib/planners-modules.mjs';
+import { CANONICAL_WATERMARK } from './lib/report-assembly.mjs';
+
+const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const QUALI_CLI = path.join(ROOT, 'scripts', 'quali.mjs');
+const FACT_CHECK_CLI = moduleScript('planners-fact-check', 'scripts/fact-check.mjs');
+
+function runCli(args, { cwd = ROOT, env = process.env } = {}) {
+  return spawnSync(process.execPath, [QUALI_CLI, ...args], {
+    cwd,
+    env,
+    encoding: 'utf8',
+    maxBuffer: 32 * 1024 * 1024,
+  });
+}
+
+function runScript(scriptPath, args, { cwd = ROOT } = {}) {
+  return spawnSync(process.execPath, [scriptPath, ...args], {
+    cwd,
+    encoding: 'utf8',
+    maxBuffer: 32 * 1024 * 1024,
+  });
+}
+
+function runFactCheck(args, { cwd = ROOT } = {}) {
+  return spawnSync(process.execPath, [FACT_CHECK_CLI, ...args], {
+    cwd,
+    encoding: 'utf8',
+    maxBuffer: 16 * 1024 * 1024,
+  });
+}
+
+function rmDir(dir) {
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+function createInductiveRun(baseDir, {
+  provenance = 'primary',
+  coverageStatus = 'full',
+  extraDatasets = [],
+} = {}) {
+  const rawDir = path.join(baseDir, 'raw');
+  const runDir = path.join(baseDir, 'run');
+  fs.mkdirSync(rawDir, { recursive: true });
+  fs.mkdirSync(runDir, { recursive: true });
+
+  const csvPath = path.join(rawDir, 'nps_open.csv');
+  fs.writeFileSync(csvPath, [
+    'id,author,role,thread,segment,time,body,note',
+    'r1,用户甲,survey_open_ended,th-1,贬损者,2026-03-01,自动续费前完全没有弹窗提醒，扣款后找客服还要等3天，但产品核心同步功能确实好用,NPS-Q2',
+    'r2,用户乙,survey_open_ended,th-2,贬损者,2026-03-02,价格涨了却没有提前通知老用户，续费提示藏在邮箱垃圾箱里很劝退,NPS-Q2',
+    'r3,用户丙,survey_open_ended,th-3,推荐者,2026-03-03,年付前两天收到了短信提醒，续费流程很清楚，是我用过最省心的工具,NPS-Q2',
+    'r4,用户丁,survey_open_ended,th-4,贬损者,2026-03-04,移动端离线编辑经常同步冲突，导出PDF偶尔排版错位，电话联系13800138000也没人接,NPS-Q2',
+    'r5,用户戊,survey_open_ended,th-5,中立者,2026-03-05,基础功能够用，但是移动端离线编辑还是会丢草稿,NPS-Q2',
+  ].join('\n') + '\n', 'utf8');
+
+  const cfgPath = path.join(baseDir, 'corpus-config.json');
+  const mainDataset = {
+    dataset_id: 'nps-open-q2',
+    path: 'raw/nps_open.csv',
+    format: 'csv',
+    provenance,
+    role: 'NPS 开放题一手原声',
+    text_fields: ['body'],
+    locator_fields: ['id'],
+    actor_field: 'author',
+    identity_status: 'inferred',
+    evidence_role_field: 'role',
+    thread_field: 'thread',
+    group_field: 'segment',
+    timestamp_field: 'time',
+    context_fields: ['note', 'segment'],
+    ...(coverageStatus === 'partial'
+      ? {
+          coverage_status: 'partial',
+          read_scope: '2026年3月前5条样本',
+          gap_scope: '3月6日之后未导出开放题',
+          coverage_reason: '首批校准截断',
+          impact_if_incomplete: '月末大促期间用户怨气未覆盖',
+        }
+      : {}),
+  };
+
+  fs.writeFileSync(cfgPath, JSON.stringify({
+    datasets: [mainDataset, ...extraDatasets],
+  }, null, 2));
+
+  const ing = runCli(['ingest', cfgPath, runDir], { cwd: baseDir });
+  assert.equal(ing.status, 0, `ingest failed: ${ing.stderr}\n${ing.stdout}`);
+
+  // Same record_id (nps-open-q2__r1) produces TWO distinct evidence_ids (ev-01a and ev-01b)
+  const evidenceIndex = {
+    schema_version: '2.0',
+    entries: [
+      {
+        evidence_id: 'ev-01a',
+        record_id: 'nps-open-q2__r1',
+        source_id: 'nps-open-q2',
+        dataset_id: 'nps-open-q2',
+        locator: 'r1',
+        actor_identity: '用户甲',
+        identity_status: 'inferred',
+        evidence_role: 'survey_open_ended',
+        handle: 'E01',
+        text: '自动续费前完全没有弹窗提醒，扣款后找客服还要等3天',
+        context: 'NPS-Q2 | 贬损者',
+      },
+      {
+        evidence_id: 'ev-01b',
+        record_id: 'nps-open-q2__r1',
+        source_id: 'nps-open-q2',
+        dataset_id: 'nps-open-q2',
+        locator: 'r1',
+        actor_identity: '用户甲',
+        identity_status: 'inferred',
+        evidence_role: 'counter_signal',
+        handle: 'E02',
+        text: '产品核心同步功能确实好用',
+        context: 'NPS-Q2 | 贬损者',
+      },
+      {
+        evidence_id: 'ev-02',
+        record_id: 'nps-open-q2__r2',
+        source_id: 'nps-open-q2',
+        dataset_id: 'nps-open-q2',
+        locator: 'r2',
+        actor_identity: '用户乙',
+        identity_status: 'inferred',
+        evidence_role: 'survey_open_ended',
+        handle: 'E03',
+        text: '价格涨了却没有提前通知老用户，续费提示藏在邮箱垃圾箱里很劝退',
+        context: 'NPS-Q2 | 贬损者',
+      },
+      {
+        evidence_id: 'ev-03',
+        record_id: 'nps-open-q2__r3',
+        source_id: 'nps-open-q2',
+        dataset_id: 'nps-open-q2',
+        locator: 'r3',
+        actor_identity: '用户丙',
+        identity_status: 'inferred',
+        evidence_role: 'survey_open_ended',
+        handle: 'E04',
+        text: '年付前两天收到了短信提醒，续费流程很清楚',
+        context: 'NPS-Q2 | 推荐者',
+      },
+      {
+        evidence_id: 'ev-04',
+        record_id: 'nps-open-q2__r4',
+        source_id: 'nps-open-q2',
+        dataset_id: 'nps-open-q2',
+        locator: 'r4',
+        actor_identity: '用户丁',
+        identity_status: 'inferred',
+        evidence_role: 'survey_open_ended',
+        handle: 'E05',
+        text: '移动端离线编辑经常同步冲突，导出PDF偶尔排版错位，电话联系[已脱敏]也没人接',
+        context: 'NPS-Q2 | 贬损者',
+        redaction_note: '隐去受访者原文中的11位手机号以保护个人隐私',
+      },
+      {
+        evidence_id: 'ev-05',
+        record_id: 'nps-open-q2__r5',
+        source_id: 'nps-open-q2',
+        dataset_id: 'nps-open-q2',
+        locator: 'r5',
+        actor_identity: '用户戊',
+        identity_status: 'inferred',
+        evidence_role: 'survey_open_ended',
+        handle: 'E06',
+        text: '基础功能够用，但是移动端离线编辑还是会丢草稿',
+        context: 'NPS-Q2 | 中立者',
+      },
+    ],
+  };
+
+  const claimLedger = {
+    schema_version: '2.0',
+    claims: [
+      {
+        claim_id: 'C01',
+        title: '续费前通知触达失效是贬损者不满的首要触发点',
+        claim: '贬损者对续费的反感主要源于扣款前缺少有效触达提醒，而非否定核心同步价值。',
+        reasoning: '两位独立贬损者均明确指出续费前缺少有效提醒，同时其中一位仍认可核心同步体验，而推荐者则因收到短信提醒给出正面评价。',
+        support_ids: ['ev-01a', 'ev-02'],
+        counter_ids: ['ev-03', 'ev-01b'],
+        confidence: '中',
+        confidence_reason: '两条独立受访者原音指向一致，且有推荐者反证界定触达渠道差异，但样本量仅5条。',
+        boundary: '仅反映本批开放题中的续费感知机制，不代表全量用户比例。',
+        status: 'approved',
+      },
+      {
+        claim_id: 'C02',
+        title: '移动端离线编辑冲突引发跨分群体验摩擦',
+        claim: '移动端离线编辑与草稿同步不稳定在贬损者与中立者中均引发明显挫败。',
+        reasoning: '两位不同分群的独立用户均报告移动端离线编辑存在同步冲突或丢草稿问题。',
+        support_ids: ['ev-04', 'ev-05'],
+        counter_ids: [],
+        counter_search_note: '已在全量5条语料检索「离线」「移动端」「草稿」及转折词，未发现称赞移动端离线编辑稳定的反例。',
+        confidence: '低',
+        confidence_reason: '虽有两位独立发言者佐证，但未见推荐者对移动端的直接评价，需补充移动端专项样本。',
+        boundary: '仅限当前开放题样本内的移动端离线场景，不可外推至桌面端稳定性。',
+        status: 'approved',
+      },
+    ],
+  };
+
+  const metricsLedger = {
+    schema_version: '2.0',
+    metrics: [
+      {
+        metric_id: 'theme-billing',
+        kind: 'ratio',
+        label: '续费通知与价格透明',
+        numerator: 3,
+        denominator: 5,
+        percentage: 60,
+        partition_id: 'primary-theme',
+        filter: '全部有效开放题记录（n=5）',
+        generation: 'quali corpus aggregate --by code --partition primary-theme',
+        report_tokens: ['3/5', '60%'],
+      },
+      {
+        metric_id: 'theme-mobile-sync',
+        kind: 'ratio',
+        label: '移动端离线与同步稳定',
+        numerator: 2,
+        denominator: 5,
+        percentage: 40,
+        partition_id: 'primary-theme',
+        filter: '全部有效开放题记录（n=5）',
+        generation: 'quali corpus aggregate --by code --partition primary-theme',
+        report_tokens: ['2/5', '40%'],
+      },
+      {
+        metric_id: 'corpus-span-days',
+        kind: 'scalar',
+        label: '样本覆盖天数',
+        value: 5,
+        unit: '天',
+        denominator_note: '全部有效开放题时间跨度（2026-03-01 至 2026-03-05）',
+        filter: '全部有效开放题记录',
+        generation: 'quali corpus profile time_span',
+        report_tokens: ['5天'],
+      },
+      {
+        metric_id: 'median-response-chars',
+        kind: 'scalar',
+        label: '开放题中位字数',
+        value: 32,
+        unit: '字',
+        denominator_note: '5条非空逻辑记录字符长度中位数',
+        filter: '全部非空开放题记录',
+        generation: 'quali corpus profile text_length.median',
+        report_tokens: ['32字'],
+      },
+    ],
+  };
+
+  const reportSpec = {
+    schema_version: '2.0',
+    method: 'inductive-thematic',
+    meta: {
+      title: 'Q2 NPS 开放题通用归纳主题诊断',
+      subtitle: '围绕续费触达与移动端离线稳定性的自下而上主题归因',
+      method_name: '通用归纳主题分析',
+      report_type: '定性主题诊断报告',
+      data_scope: 'Q2 NPS 问卷开放题',
+      date_range: '2026-03-01 至 2026-03-05',
+      sample_size: '5 条逻辑记录',
+      analysis_date: '2026-12-07',
+    },
+    executive: {
+      headline: '续费前提醒触达失效与移动端离线丢稿是当前开放题最突出的两类体验阻力。',
+      summary: '在5条有效开放题中，续费通知与价格透明占 3/5（60%），移动端离线与同步稳定占 2/5（40%）；核心同步能力本身仍有正向认可。',
+      key_conclusions: [
+        '续费通知与价格透明（3/5，60%）体现为渠道触达落差：短信触达者评价顺畅，邮箱漏看者转为贬损。',
+        '移动端离线与同步稳定（2/5，40%）同时出现在贬损者与中立者中，核心风险是冲突与丢草稿。',
+        '样本覆盖 5天、中位字数 32字，已暴露清晰机制线索，但不可外推为全量占比。',
+      ],
+      recommendations: [
+        '在年付自动续费前 48 小时增加站内强弹窗与短信双通道提醒。',
+        '优先复现并加固移动端离线编辑冲突提示与本地草稿保护机制。',
+      ],
+      overall_confidence: '中',
+      overall_confidence_note: '两条主判断均有独立原音及反证边界，受限于先导样本规模。',
+      decision_boundary: '仅限本批 Q2 开放题语料内诊断，不代表全量付费用户总体构成。',
+      confirmation_scope: '已在对话 CP0 确认采用通用归纳主题分析主路线，围绕续费与产品体验问题开展归因。',
+    },
+    data_sources: [
+      {
+        source_id: 'nps-open-q2',
+        label: 'Q2 NPS 问卷开放题',
+        provenance,
+        coverage: coverageStatus,
+        record_count: 5,
+        evidence_role: 'survey_open_ended',
+        notes: '包含推荐者、中立者与贬损者自述原声',
+      },
+    ],
+    sample_ledger: [
+      '共纳入 5 条逻辑记录，无空文本与模板刷屏。',
+      '样本覆盖 5天（2026-03-01 至 2026-03-05），单条中位字数 32字。',
+    ],
+    field_and_role_ledger: [
+      '所有开放题归属 survey_open_ended 证据角色，反证片段另标 counter_signal。',
+      '说话者昵称来自表单字段，身份置信维持 inferred，不做官方或实名升格。',
+    ],
+    method_visual: {
+      headline: '两大归纳主题分布与内部张力剖面',
+      diagnostic_level: 'full_thematic',
+      codebook_summary: '基于全部 5 条异质开放题归纳出两类互斥主主题（单标签编码，合计 5 条）。',
+      themes: [
+        {
+          theme_id: 'T1',
+          name: '续费通知与价格透明',
+          definition: '围绕自动续费提醒是否及时触达、涨价告知是否透明的体验判断。',
+          count: 3,
+          denominator: 5,
+          percentage: 60,
+          metric_id: 'theme-billing',
+          tension: '认可核心同步价值，却因续费扣款前缺少有效触达而产生背刺感。',
+          segment_contrast: '贬损者多卡在邮箱/无弹窗盲区；推荐者因短信提前提醒觉得流程清晰。',
+          counter_note: '已有推荐者正面反证与同一受访者对核心功能的正向肯定。',
+          evidence_ids: ['ev-01a', 'ev-02', 'ev-03'],
+          claim_ids: ['C01'],
+        },
+        {
+          theme_id: 'T2',
+          name: '移动端离线与同步稳定',
+          definition: '移动端离线编辑场景下的同步冲突、草稿丢失与导出异常。',
+          count: 2,
+          denominator: 5,
+          percentage: 40,
+          metric_id: 'theme-mobile-sync',
+          tension: '基础功能满足日常需要，但离线关键时刻丢稿直接击穿可靠性底线。',
+          segment_contrast: '贬损者叠加导出与客服响应慢，中立者聚焦离线丢稿痛点。',
+          counter_note: '定向检索全量语料未见移动端离线稳定性正面反证。',
+          evidence_ids: ['ev-04', 'ev-05'],
+          claim_ids: ['C02'],
+        },
+      ],
+      frequency_metric_ids: ['theme-billing', 'theme-mobile-sync'],
+    },
+    claim_refs: ['C01', 'C02'],
+    metric_refs: ['theme-billing', 'theme-mobile-sync', 'corpus-span-days', 'median-response-chars'],
+    appendix: {
+      sampling: ['本次先导样本全部 5 条均纳入开放阅读与单标签编码。'],
+      parameters: ['采用单标签互斥分区 primary-theme，由 quali corpus aggregate 复算。'],
+      limitations: ['样本量有限，占比仅反映当前开放题集合，不能外推至总体付费盘。'],
+      next_steps: ['扩样至完整季度 NPS 开放题，并联动定量箱检验续费提醒渠道与退订率关系。'],
+    },
+  };
+
+  fs.writeFileSync(path.join(runDir, 'evidence-index.json'), JSON.stringify(evidenceIndex, null, 2));
+  fs.writeFileSync(path.join(runDir, 'claim-ledger.json'), JSON.stringify(claimLedger, null, 2));
+  fs.writeFileSync(path.join(runDir, 'metrics-ledger.json'), JSON.stringify(metricsLedger, null, 2));
+  fs.writeFileSync(path.join(runDir, 'report-spec.json'), JSON.stringify(reportSpec, null, 2));
+
+  return { rawDir, runDir, evidenceIndex, claimLedger, metricsLedger, reportSpec };
+}
+
+// ---------------------------------------------------------------------------
+// Slice 1: CLI --help, legacy validate_evidence retirement, schema contracts
+// ---------------------------------------------------------------------------
+
+test('legacy transitional shims and report-template.md are retired, contracts exist, and quali render/check --help exit 0', () => {
+  for (const retired of [
+    'scripts/validate_evidence.mjs',
+    'scripts/prepare_corpus.mjs',
+    'scripts/validate_run.mjs',
+    'scripts/render_report.mjs',
+    'scripts/review_report.mjs',
+    'assets/report-template.md',
+  ]) {
+    assert.equal(
+      fs.existsSync(path.join(ROOT, retired)),
+      false,
+      `${retired} must be deleted (retired)`,
+    );
+  }
+
+  for (const schemaName of [
+    'evidence-index.schema.json',
+    'claim-ledger.schema.json',
+    'metrics-ledger.schema.json',
+    'report-spec.schema.json',
+  ]) {
+    const schemaPath = path.join(ROOT, 'contracts', schemaName);
+    assert.equal(fs.existsSync(schemaPath), true, `missing contracts/${schemaName}`);
+    const parsed = JSON.parse(fs.readFileSync(schemaPath, 'utf8'));
+    assert.equal(typeof parsed, 'object');
+  }
+
+  for (const args of [['--help'], ['ingest', '--help'], ['corpus', '--help'], ['render', '--help'], ['check', '--help'], ['visual-smoke', '--help']]) {
+    const res = runCli(args);
+    assert.equal(res.status, 0, `expected exit 0 for quali ${args.join(' ')}, got ${res.status}: ${res.stderr}`);
+    assert.match(res.stdout, /用法|Usage/i);
+  }
+
+  const badFlag = runCli(['check', '--bogus-opt', '.']);
+  assert.equal(badFlag.status, 2);
+  assert.match(badFlag.stderr, /未知参数/);
+
+  const badRenderFlag = runCli(['render', '--bogus-opt', '.']);
+  assert.equal(badRenderFlag.status, 2);
+  assert.match(badRenderFlag.stderr, /未知参数/);
+});
+
+// ---------------------------------------------------------------------------
+// Slice 2: Single-source render for inductive-thematic + same record_id multi-evidence + raw HTML guard
+// ---------------------------------------------------------------------------
+
+test('quali render compiles single-source report.md and offline report.html with 100% parity, clean handles in body, locators in appendix, and blocks raw HTML in report-spec.json', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-render-inductive-'));
+  t.after(() => rmDir(dir));
+
+  const { runDir, reportSpec } = createInductiveRun(dir);
+
+  const res = runCli(['render', runDir]);
+  assert.equal(res.status, 0, `render failed: ${res.stderr}\n${res.stdout}`);
+  const receipt = JSON.parse(res.stdout);
+  assert.equal(receipt.ok, true);
+  assert.equal(receipt.command, 'render');
+  assert.equal(receipt.method, 'inductive-thematic');
+  assert.equal(receipt.watermark, CANONICAL_WATERMARK);
+  assert.match(receipt.artifact_version, /^[a-f0-9]{16,64}$/);
+
+  const md = fs.readFileSync(path.join(runDir, 'report.md'), 'utf8');
+  const html = fs.readFileSync(path.join(runDir, 'report.html'), 'utf8');
+
+  // Offline & watermark & artifact-version checks
+  assert.ok(html.includes(CANONICAL_WATERMARK), 'report.html must contain canonical watermark');
+  assert.ok(html.includes(`<meta name="artifact-version" content="${receipt.artifact_version}">`), 'report.html must include deterministic artifact-version meta tag');
+  assert.ok(html.includes('id="answer"') && html.includes('id="data"') && html.includes('nav-toggle'));
+
+  // 100% claim, metric token, and handle parity between MD and HTML
+  for (const expectedText of [
+    reportSpec.executive.headline,
+    '贬损者对续费的反感主要源于扣款前缺少有效触达提醒，而非否定核心同步价值。',
+    '移动端离线编辑与草稿同步不稳定在贬损者与中立者中均引发明显挫败。',
+    '3/5', '60%', '2/5', '40%', '5天', '32字',
+    'E01', 'E02', 'E03', 'E04', 'E05', 'E06',
+    '续费通知与价格透明',
+    '移动端离线与同步稳定',
+  ]) {
+    assert.ok(md.includes(expectedText), `report.md missing: ${expectedText}`);
+    assert.ok(html.includes(expectedText), `report.html missing: ${expectedText}`);
+  }
+
+  // Body hygiene: raw machine record_ids and engineering tokens must NOT leak into visible main body
+  const mdBody = md.split('## 附录')[0];
+  assert.equal(mdBody.includes('nps-open-q2__r1'), false, 'raw record_id must not appear in report.md body');
+  assert.equal(mdBody.includes('nps_open.csv'), false, 'raw filename must not appear in report.md body');
+  assert.equal(mdBody.includes('CP0 确认范围'), false, 'raw CP0 确认范围 label must not appear in report.md body');
+  assert.equal(mdBody.includes('source-index.json'), false, 'source-index.json filename must not appear in report.md body');
+  assert.equal(md.includes('source-index.json'), false, 'source-index.json filename must not appear in reader-facing report.md prose');
+  assert.ok(mdBody.includes('核心主张 01 ·'), 'report.md must use clean Chinese claim heading');
+  assert.ok(mdBody.includes('已核实'), 'report.md must humanize claim status');
+  assert.ok(mdBody.includes('一手原始材料') && mdBody.includes('完整覆盖'), 'report.md Data Sources table must humanize provenance and coverage');
+  assert.ok(mdBody.includes('问卷开放题'), 'report.md must humanize evidence_role consistently with HTML');
+  assert.ok(md.includes('nps-open-q2__r1'), 'raw record_id must be traceable in report.md appendix');
+
+  const htmlBeforeAppendix = html.split('id="sources"')[0];
+  assert.equal(htmlBeforeAppendix.includes('nps-open-q2__r1'), false, 'raw record_id must not appear in report.html body');
+  assert.equal(htmlBeforeAppendix.includes('CP0 确认范围'), false, 'raw CP0 label must not appear in report.html body');
+  assert.equal(htmlBeforeAppendix.includes('C01 · approved'), false, 'raw C01 · approved eyebrow must not appear in report.html body');
+  assert.equal(html.includes('source-index.json'), false, 'source-index.json filename must not appear in report.html');
+  assert.equal(html.includes('record_id / source_id / locator'), false, 'raw technical summary text must not appear in report.html');
+  assert.ok(htmlBeforeAppendix.includes('核心主张 01 · 已核实'), 'report.html must render humanized Chinese claim eyebrow');
+  assert.ok(htmlBeforeAppendix.includes('一手原始材料') && htmlBeforeAppendix.includes('完整覆盖'), 'report.html Data Sources table must humanize provenance and coverage');
+  assert.ok(htmlBeforeAppendix.includes('分析确认范围'), 'report.html must use 分析确认范围');
+  assert.ok(html.includes('<summary>数据范围、抽样与确认口径</summary>'), 'report.html appendix must use clean summary label');
+  assert.ok(html.includes('<summary>详细证据溯源索引</summary>'), 'report.html appendix must use clean evidence index summary label');
+  assert.ok(html.split('id="sources"')[1].includes('nps-open-q2__r1'), 'raw record_id must appear in collapsed report.html appendix');
+
+  // Raw HTML injection in report-spec.json MUST be rejected without overwriting output
+  const badDir = path.join(dir, 'bad-html-run');
+  fs.cpSync(runDir, badDir, { recursive: true });
+  fs.rmSync(path.join(badDir, 'report.md'));
+  fs.rmSync(path.join(badDir, 'report.html'));
+  const badSpec = structuredClone(reportSpec);
+  badSpec.executive.summary = '含恶意原始标签 <div class="hack">注入</div> 不应通过';
+  fs.writeFileSync(path.join(badDir, 'report-spec.json'), JSON.stringify(badSpec, null, 2));
+
+  const badRes = runCli(['render', badDir]);
+  assert.equal(badRes.status, 1, 'render must reject raw HTML in report-spec.json');
+  assert.match(badRes.stderr, /HTML|raw_html/i);
+  assert.equal(fs.existsSync(path.join(badDir, 'report.html')), false, 'must not write report.html when raw HTML rejected');
+  assert.equal(fs.existsSync(path.join(badDir, 'report.md')), false, 'must not write report.md when raw HTML rejected');
+});
+
+// ---------------------------------------------------------------------------
+// Slice 3: Multi-brand GWTB (2–8 brands side-by-side matrix) & all 9 method slugs
+// ---------------------------------------------------------------------------
+
+test('quali render supports multi-brand GWTB (3 brands side-by-side matrix) and rejects invalid brand counts', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-render-gwtb-multi-'));
+  t.after(() => rmDir(dir));
+
+  const { runDir, reportSpec } = createInductiveRun(dir);
+
+  const gwtbSpec = {
+    ...structuredClone(reportSpec),
+    method: 'gwtb',
+    meta: {
+      ...reportSpec.meta,
+      title: '三品牌跑鞋沟通策略 GWTB 并排对照',
+      method_name: 'GWTB 多品牌沟通策略对照',
+    },
+    method_visual: {
+      headline: '三大跑鞋品牌在 GET / WHO / TO / BY 上的错位与沟通空白',
+      mode: 'multi-brand',
+      brands: [
+        {
+          brand: 'BrandAlpha',
+          officiality_note: '官方账号已核实，叠加消费者原声校准',
+          official_coverage: 'verified_official',
+          confidence: '中',
+          get: { statement: '追求日常通勤与轻跑兼顾的城市跑者', reason: '官方强调全天候场景', evidence_ids: ['ev-01a'] },
+          who: { statement: '想要轻量却担心扣款与售后失联的谨慎买家', reason: '消费者吐槽续费与客服等待', evidence_ids: ['ev-02'] },
+          to: { statement: '从观望转为年度复购并信任透明服务', reason: '消除续费顾虑', evidence_ids: ['ev-03'] },
+          by: { statement: '通过透明提前提醒与核心稳定同步体验兑现承诺', reason: '正面原声佐证', evidence_ids: ['ev-01b'] },
+        },
+        {
+          brand: 'BrandBeta',
+          officiality_note: '达人合作与消费者评论混池，官方自述待补',
+          official_coverage: 'mixed',
+          confidence: '低',
+          get: { statement: '重视移动办公效率的多端重度用户', reason: '围绕多端同步场景展开', evidence_ids: ['ev-04'] },
+          who: { statement: '日常够用但害怕离线关键时刻丢稿的用户', reason: '两类用户均提离线摩擦', evidence_ids: ['ev-05'] },
+          to: { statement: '在外出弱网场景继续放心深度编辑', reason: '建立可靠性心智', evidence_ids: ['ev-04'] },
+          by: { statement: '可核验的冲突保护与本地自动备份机制', reason: '直击核心摩擦', evidence_ids: ['ev-05'] },
+        },
+        {
+          brand: 'BrandGamma',
+          officiality_note: '仅有笔记标题清单，诚实降级为标题层传播诊断',
+          official_coverage: 'title_only',
+          confidence: '低',
+          get: { statement: '对价格敏感的入门尝鲜人群（传播推断）', reason: '标题高频强调门槛低', evidence_ids: ['ev-02'] },
+          who: { statement: '担心隐性涨价的预算敏感消费者（待评论补证）', reason: '暂缺完整正文与评论', evidence_ids: ['ev-01a'] },
+          to: { statement: '完成首次试用转化（传播推断）', reason: '标题导向首单', evidence_ids: ['ev-03'] },
+          by: { statement: '明码标价与短信提醒机制（待核实）', reason: '仅标题可见', evidence_ids: ['ev-03'] },
+        },
+      ],
+      comparison_summary: [
+        { dimension: '受众与张力空白', insight: '三品牌均未正面回应弱网离线可靠性与续费透明度组合焦虑。' },
+        { dimension: '证据对称性提示', insight: 'BrandGamma 仅覆盖标题层，不可与 BrandAlpha 拉平置信度。' },
+      ],
+      officiality_review: [
+        '所有品牌均按单一 GWTB 整合官方与消费者证据，未拆分 A/B 双报告。',
+        'BrandGamma 缺失正文与评论，已在矩阵与结论中标明标题层降级。',
+      ],
+    },
+  };
+
+  fs.writeFileSync(path.join(runDir, 'report-spec.json'), JSON.stringify(gwtbSpec, null, 2));
+  const res = runCli(['render', runDir]);
+  assert.equal(res.status, 0, `multi-brand gwtb render failed: ${res.stderr}`);
+
+  const md = fs.readFileSync(path.join(runDir, 'report.md'), 'utf8');
+  const html = fs.readFileSync(path.join(runDir, 'report.html'), 'utf8');
+  for (const token of ['BrandAlpha', 'BrandBeta', 'BrandGamma', '多品牌并排对照（3 个品牌）', '受众与张力空白', 'E01', 'E05']) {
+    assert.ok(md.includes(token), `gwtb md missing ${token}`);
+    assert.ok(html.includes(token) || token === '多品牌并排对照（3 个品牌）', `gwtb html missing ${token}`);
+  }
+  assert.ok(html.includes('MULTI-BRAND GWTB MATRIX · 3 BRANDS'));
+  assert.ok(html.includes('BrandAlpha') && html.includes('BrandBeta') && html.includes('BrandGamma'));
+
+  // Multi-brand GWTB must also pass full quali check cleanly!
+  const chkGwtb = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(chkGwtb.status, 0, `multi-brand gwtb check failed:\n${chkGwtb.stdout}\n${chkGwtb.stderr}`);
+
+  // Reject multi-brand mode with only 1 brand
+  const invalidMulti = structuredClone(gwtbSpec);
+  invalidMulti.method_visual.brands = [invalidMulti.method_visual.brands[0]];
+  fs.writeFileSync(path.join(runDir, 'report-spec.json'), JSON.stringify(invalidMulti, null, 2));
+  const badRes = runCli(['render', runDir]);
+  assert.equal(badRes.status, 1, 'multi-brand GWTB with 1 brand must fail schema validation');
+});
+
+test('quali render compiles all remaining 7 method slugs cleanly with MD/HTML parity', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-render-all9-'));
+  t.after(() => rmDir(dir));
+
+  const { runDir, reportSpec } = createInductiveRun(dir);
+
+  const visuals = {
+    ogilvy: {
+      headline: '从续费摩擦下潜到掌控感缺口',
+      levels: [
+        { level: 'L1', title: '表层话题', summary: '用户集中讨论续费扣款与离线冲突。', status: 'supported' },
+        { level: 'L2', title: '人性真相', summary: '人们想省心托管订阅，却害怕失去对花钱与数据的掌控。', status: 'supported' },
+        { level: 'L3', title: '文化张力', summary: '自动化便利 vs 知情自主权。', status: 'supported' },
+        { level: 'L4', title: '条件性品牌资格', summary: '仅当产品透明提醒落地后才具备沟通资格。', status: 'conditional' },
+      ],
+      tension: {
+        title: '省心托管 vs 失控焦虑',
+        old_norm: '默认静默自动续费',
+        old_norm_evidence: '多位贬损者对无弹窗扣款产生强烈反弹。',
+        new_desire: '提前透明告知与随时可控',
+        new_desire_evidence: '收到短信提醒的推荐者评价流程最省心。',
+        unresolved_cost: '静默续费换来的短期留存正在侵蚀长期口碑。',
+      },
+    },
+    needscope: {
+      headline: '品牌意图偏向 Blue 掌控，消费者实际体验滑向摩擦边缘',
+      markers: [
+        { label: '官方意图', role: 'brand_intent', angle_deg: 210, radius: 0.65, uncertainty_radius: 0.12, space: 'Blue', note: '强调专业可靠' },
+        { label: '消费者感知', role: 'consumer_experience', angle_deg: 255, radius: 0.55, uncertainty_radius: 0.18, space: 'Brown', note: '担心被静默扣款' },
+      ],
+      gap: { current_position: 'Brown 谨慎顾虑', desired_position: 'Blue 掌控信赖', explanation: '扣款与离线冲突拉低掌控感。' },
+    },
+    tbwa: {
+      headline: '打破软件订阅行业默认静默扣款的惯例',
+      disruption_path: {
+        convention: '把自动续费提醒藏在低触达邮件里',
+        fatigue: '用户把静默扣款视作陷阱并转向差评',
+        vision: '把透明提醒做成品牌信任护城河',
+        disruption_action: '上线续费前双通道确认与一键暂缓',
+        fine_line: '改变不透明扣款惯例，守住核心同步工具效率资产',
+      },
+      conventions: [
+        { title: '静默自动续费', layer: '商业模式', maintained_by: '订阅软件同行', fatigue_signal: '贬损者集中吐槽无弹窗扣款', evidence_ids: ['ev-01a', 'ev-02'] },
+      ],
+    },
+    'levi-strauss': {
+      headline: '自动托管与自主掌控的二元张力转换',
+      opposition: {
+        pole_a: '无缝自动托管',
+        pole_a_evidence: '核心同步与自动年付带来省心预期',
+        pole_b: '显性自主掌控',
+        pole_b_evidence: '用户要求提前提醒并掌控本地草稿',
+        mediator: '高透明度提前提醒机制',
+      },
+      transformation: { formula: '静默便利 → 知情信任', explanation: '提醒机制从合规义务转为信任资产。' },
+      trend_hypotheses: [
+        {
+          title: '反静默订阅成为效率工具标配',
+          shift: '从隐藏退订入口转向主动提醒确认',
+          trigger: '老用户涨价投诉叠加社交平台曝光',
+          observable_signal: '主流工具上线短信与弹窗双提醒',
+          invalidation: '若多数用户仍对无提醒续费无感则假设失效',
+          confidence: '低',
+        },
+      ],
+    },
+    'jobs-value-chain': {
+      headline: '移动办公中无中断续写与可控付费的核心任务',
+      context_trigger: '外出弱网切换设备编辑与年付到期前一周',
+      context_evidence: '多位受访者在续费和移动端离线场景触发强烈情绪',
+      core_job: '在不担心丢稿和意外扣款的前提下完成跨端内容工作',
+      job_outcome: '零意外扣费且离线编辑草稿完整同步',
+      acv_chains: [
+        {
+          attribute: '年付前两天短信提醒',
+          consequence: '清晰掌握扣费节点并提前决策',
+          value: '省心与被尊重的长期掌控感',
+          chain_type: 'explicit',
+          evidence_ids: ['ev-03'],
+        },
+      ],
+      barriers_and_alternatives: [
+        { kind: 'barrier', label: '邮箱提醒沉底', detail: '续费通知被折叠进垃圾箱导致错过窗口。' },
+      ],
+    },
+    'brand-relationship': {
+      headline: '从工具依赖滑向信任裂缝的早期关系信号',
+      diagnostic_level: 'relationship_signal',
+      events: [
+        { stage: '日常使用', event: '认可核心同步功能好用', evidence_ids: ['ev-01b'] },
+        { stage: '信任冲突', event: '无提醒自动续费且客服等待3天', evidence_ids: ['ev-01a'] },
+      ],
+      dimensions: [
+        { name: '品牌伙伴质量', status: 'mixed', summary: '核心功能可靠但续费沟通失职', counter: '短信触达者评价流程清晰', evidence_ids: ['ev-01a', 'ev-03'] },
+        { name: '承诺', status: 'insufficient', summary: '缺纵向复购历史，证据不足' },
+      ],
+      maintenance_and_fracture: {
+        maintenance: '核心同步工具价值仍提供基础黏性。',
+        fracture: '静默续费与离线丢稿直接破坏伙伴可靠性预期。',
+      },
+    },
+    'brand-community': {
+      headline: '当前开放题仅见个体使用评价，未见品牌社群结构',
+      maturity_level: 'shared_preference',
+      maturity_boundary: '缺乏成员间互动链与共同仪式证据，严禁宣称社群已形成。',
+      member_group_a: { name: '独立满意用户', relations: '各自评价工具省心，无成员互助记录。' },
+      brand_node: '效率工具品牌',
+      member_group_b: { name: '受挫反馈用户', relations: '单向向品牌吐槽续费与离线问题。' },
+      markers: [
+        { name: '共同意识', state: 'insufficient', summary: '无群体归属或内外边界表达。' },
+        { name: '仪式与传统', state: 'insufficient', summary: '未见重复传承的社群惯例。' },
+        { name: '道德责任', state: 'insufficient', summary: '无成员间互助与新老传帮带证据。' },
+      ],
+      boundaries_and_roles: ['当前材料为单向问卷开放题，缺少成员回复链与社群角色证据。'],
+    },
+  };
+
+  for (const [method, visual] of Object.entries(visuals)) {
+    const spec = { ...structuredClone(reportSpec), method, method_visual: visual };
+    fs.writeFileSync(path.join(runDir, 'report-spec.json'), JSON.stringify(spec, null, 2));
+    const res = runCli(['render', runDir]);
+    assert.equal(res.status, 0, `render failed for method ${method}: ${res.stderr}`);
+    const md = fs.readFileSync(path.join(runDir, 'report.md'), 'utf8');
+    const html = fs.readFileSync(path.join(runDir, 'report.html'), 'utf8');
+    assert.ok(md.includes(visual.headline), `${method}: md missing visual headline`);
+    assert.ok(html.includes(visual.headline), `${method}: html missing visual headline`);
+    assert.ok(html.includes(CANONICAL_WATERMARK), `${method}: html missing watermark`);
+    const chk = runCli(['check', runDir, '--no-register-handoff']);
+    assert.equal(chk.status, 0, `check failed for method ${method}:\n${chk.stdout}\n${chk.stderr}`);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Slice 4: Hardened `quali.mjs check` gates (all positive & negative cases)
+// ---------------------------------------------------------------------------
+
+test('quali check passes clean inductive-thematic run (ratio + scalar metrics, same record_id multi-evidence, redaction_note, counter_search_note)', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-check-pass-'));
+  t.after(() => rmDir(dir));
+
+  const { runDir } = createInductiveRun(dir);
+  assert.equal(runCli(['render', runDir]).status, 0);
+
+  const chk = runCli(['check', runDir, '--no-register-handoff', '--strict-files']);
+  assert.equal(chk.status, 0, `check failed on clean run:\n${chk.stdout}\n${chk.stderr}`);
+  const out = JSON.parse(chk.stdout);
+  assert.equal(out.ok, true);
+  assert.equal(out.valid, true);
+  assert.equal(out.errors.length, 0);
+});
+
+test('quali check hard-blocks provenance=summary backing approved claim, while allowing hypothesis/downgraded', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-check-summary-'));
+  t.after(() => rmDir(dir));
+
+  const { runDir, claimLedger } = createInductiveRun(dir, { provenance: 'summary' });
+  assert.equal(runCli(['render', runDir]).status, 0);
+
+  const failRes = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(failRes.status, 1, 'summary source backing approved claim MUST fail');
+  const failOut = JSON.parse(failRes.stdout);
+  assert.ok(
+    failOut.errors.some((e) => e.code === 'summary_source_backing_approved_claim'),
+    `expected summary_source_backing_approved_claim, got ${JSON.stringify(failOut.errors)}`,
+  );
+
+  // Downgrade all claims to hypothesis -> no approved claim backed by summary
+  const hypClaims = structuredClone(claimLedger);
+  for (const c of hypClaims.claims) c.status = 'hypothesis';
+  fs.writeFileSync(path.join(runDir, 'claim-ledger.json'), JSON.stringify(hypClaims, null, 2));
+  assert.equal(runCli(['render', runDir]).status, 0);
+
+  const passRes = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(passRes.status, 0, `summary backing hypothesis should pass:\n${passRes.stdout}\n${passRes.stderr}`);
+});
+
+test('quali check enforces verbatim traceability, redaction_note for bracketed redaction, and flags overly short single-token quotes', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-check-trace-'));
+  t.after(() => rmDir(dir));
+
+  const { runDir, evidenceIndex } = createInductiveRun(dir);
+  assert.equal(runCli(['render', runDir]).status, 0);
+
+  // 1. Missing redaction_note when [...] redaction is used
+  const noRedNote = structuredClone(evidenceIndex);
+  delete noRedNote.entries.find((e) => e.evidence_id === 'ev-04').redaction_note;
+  fs.writeFileSync(path.join(runDir, 'evidence-index.json'), JSON.stringify(noRedNote, null, 2));
+  assert.equal(runCli(['render', runDir]).status, 0);
+  const rNoRed = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(rNoRed.status, 1);
+  assert.ok(JSON.parse(rNoRed.stdout).errors.some((e) => e.code === 'redaction_note_required'));
+
+  // 2. Paraphrased / non-verbatim text
+  const paraphrased = structuredClone(evidenceIndex);
+  paraphrased.entries[0].text = '用户希望系统提供更加友好的自动扣费提示服务';
+  fs.writeFileSync(path.join(runDir, 'evidence-index.json'), JSON.stringify(paraphrased, null, 2));
+  assert.equal(runCli(['render', runDir]).status, 0);
+  const rPara = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(rPara.status, 1);
+  assert.ok(JSON.parse(rPara.stdout).errors.some((e) => e.code === 'quote_not_traceable'));
+
+  // 3. Overly short single-token quote (<4 CJK chars or <8 ASCII chars, still verbatim in corpus) -> warning short_quote_truncation_risk
+  const shortEv = structuredClone(evidenceIndex);
+  shortEv.entries.find((e) => e.evidence_id === 'ev-02').text = '很劝退';
+  fs.writeFileSync(path.join(runDir, 'evidence-index.json'), JSON.stringify(shortEv, null, 2));
+  assert.equal(runCli(['render', runDir]).status, 0);
+  const rShort = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(rShort.status, 0, `short verbatim quote should warn, not fail: ${rShort.stdout}\n${rShort.stderr}`);
+  assert.ok(
+    JSON.parse(rShort.stdout).warnings.some((w) => w.code === 'short_quote_truncation_risk'),
+    `expected short_quote_truncation_risk warning, got ${rShort.stdout}`,
+  );
+
+  // Also verify ASCII <8 char quote warning (using "PDF" from ev-04 verbatim text)
+  const shortAsciiEv = structuredClone(evidenceIndex);
+  shortAsciiEv.entries.find((e) => e.evidence_id === 'ev-04').text = 'PDF';
+  delete shortAsciiEv.entries.find((e) => e.evidence_id === 'ev-04').redaction_note;
+  fs.writeFileSync(path.join(runDir, 'evidence-index.json'), JSON.stringify(shortAsciiEv, null, 2));
+  assert.equal(runCli(['render', runDir]).status, 0);
+  const rShortAscii = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(rShortAscii.status, 0, `short ASCII verbatim quote should warn, not fail: ${rShortAscii.stdout}\n${rShortAscii.stderr}`);
+  assert.ok(
+    JSON.parse(rShortAscii.stdout).warnings.some((w) => w.code === 'short_quote_truncation_risk' && w.message.includes('PDF')),
+    `expected ASCII short_quote_truncation_risk warning, got ${rShortAscii.stdout}`,
+  );
+
+  // 4. Verbatim platform emoji shortcodes like [笑哭R] / [doge] present in raw corpus MUST NOT falsely require redaction_note
+  const emojiDir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-check-emoji-'));
+  t.after(() => rmDir(emojiDir));
+  const emojiRun = createInductiveRun(emojiDir);
+  const rawCsv = path.join(emojiDir, 'raw', 'nps_open.csv');
+  fs.writeFileSync(
+    rawCsv,
+    fs.readFileSync(rawCsv, 'utf8').replace(
+      '扣款后找客服还要等3天',
+      '扣款后找客服还要等3天[笑哭R]真是无语[doge]',
+    ),
+    'utf8',
+  );
+  assert.equal(runCli(['ingest', path.join(emojiDir, 'corpus-config.json'), emojiRun.runDir], { cwd: emojiDir }).status, 0);
+  const emojiEv = structuredClone(emojiRun.evidenceIndex);
+  emojiEv.entries.find((e) => e.evidence_id === 'ev-01a').text = '自动续费前完全没有弹窗提醒，扣款后找客服还要等3天[笑哭R]真是无语[doge]';
+  fs.writeFileSync(path.join(emojiRun.runDir, 'evidence-index.json'), JSON.stringify(emojiEv, null, 2));
+  assert.equal(runCli(['render', emojiRun.runDir]).status, 0);
+  const rEmoji = runCli(['check', emojiRun.runDir, '--no-register-handoff']);
+  assert.equal(rEmoji.status, 0, `verbatim platform emoji shortcodes [笑哭R]/[doge] must NOT trigger redaction_note_required:\n${rEmoji.stdout}\n${rEmoji.stderr}`);
+});
+
+test('quali check rejects same-author / same-record / same-thread-unknown double support unless downgraded', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-check-indep-'));
+  t.after(() => rmDir(dir));
+
+  // Build corpus where Alice posts TWO comments in the SAME thread, and two unknown authors post in the same thread
+  const rawDir = path.join(dir, 'raw');
+  const runDir = path.join(dir, 'run');
+  fs.mkdirSync(rawDir, { recursive: true });
+  fs.mkdirSync(runDir, { recursive: true });
+  fs.writeFileSync(path.join(rawDir, 'dup_author.csv'), [
+    'id,author,role,thread,body,note',
+    'a1,Alice,consumer_spontaneous,th-same,这款耳机续航缩水很严重，用两小时就掉电,帖子A',
+    'a2,Alice,consumer_spontaneous,th-same,真的掉电太快了，通勤路上直接关机,帖子A',
+    'a3,Bob,consumer_spontaneous,th-other,我每天通勤用五天充一次电，续航还挺稳的,帖子B',
+    'u1,unknown,consumer_spontaneous,th-anon,音质闷闷的不够通透，低频糊成一片,帖子C',
+    'u2,unknown,consumer_spontaneous,th-anon,同意楼上说的，人声确实发闷不清亮,帖子C',
+    'm1,Carol,consumer_spontaneous,,充电盒盖子用一周就松动异响,帖子D',
+    'm2,unknown,consumer_spontaneous,,同款充电盒转轴也有明显松动声,帖子D',
+    'm3,unknown,consumer_spontaneous,,换到独立讨论贴里我也遇到盒盖松动问题,帖子E',
+  ].join('\n') + '\n', 'utf8');
+
+  const cfgPath = path.join(dir, 'cfg.json');
+  fs.writeFileSync(cfgPath, JSON.stringify({
+    datasets: [{
+      dataset_id: 'earbuds',
+      path: 'raw/dup_author.csv',
+      provenance: 'primary',
+      text_fields: ['body'],
+      locator_fields: ['id'],
+      actor_field: 'author',
+      identity_status: 'inferred',
+      evidence_role_field: 'role',
+      thread_field: 'thread',
+      context_fields: ['note'],
+    }],
+  }));
+  assert.equal(runCli(['ingest', cfgPath, runDir], { cwd: dir }).status, 0);
+
+  const evidence = {
+    schema_version: '2.0',
+    entries: [
+      { evidence_id: 'ev-a1', record_id: 'earbuds__a1', source_id: 'earbuds', dataset_id: 'earbuds', locator: 'a1', actor_identity: 'Alice', identity_status: 'inferred', evidence_role: 'consumer_spontaneous', handle: 'E01', text: '这款耳机续航缩水很严重，用两小时就掉电', context: '帖子A', thread_id: 'th-same' },
+      { evidence_id: 'ev-a1b', record_id: 'earbuds__a1', source_id: 'earbuds', dataset_id: 'earbuds', locator: 'a1', actor_identity: 'Alice', identity_status: 'inferred', evidence_role: 'experience_detail', handle: 'E02', text: '用两小时就掉电', context: '帖子A', thread_id: 'th-same' },
+      { evidence_id: 'ev-a2', record_id: 'earbuds__a2', source_id: 'earbuds', dataset_id: 'earbuds', locator: 'a2', actor_identity: 'Alice', identity_status: 'inferred', evidence_role: 'consumer_spontaneous', handle: 'E03', text: '真的掉电太快了，通勤路上直接关机', context: '帖子A', thread_id: 'th-same' },
+      { evidence_id: 'ev-b1', record_id: 'earbuds__a3', source_id: 'earbuds', dataset_id: 'earbuds', locator: 'a3', actor_identity: 'Bob', identity_status: 'inferred', evidence_role: 'consumer_spontaneous', handle: 'E04', text: '我每天通勤用五天充一次电，续航还挺稳的', context: '帖子B', thread_id: 'th-other' },
+      { evidence_id: 'ev-u1', record_id: 'earbuds__u1', source_id: 'earbuds', dataset_id: 'earbuds', locator: 'u1', actor_identity: 'unknown', identity_status: 'unknown', evidence_role: 'consumer_spontaneous', handle: 'E05', text: '音质闷闷的不够通透，低频糊成一片', context: '帖子C', thread_id: 'th-anon' },
+      { evidence_id: 'ev-u2', record_id: 'earbuds__u2', source_id: 'earbuds', dataset_id: 'earbuds', locator: 'u2', actor_identity: 'unknown', identity_status: 'unknown', evidence_role: 'consumer_spontaneous', handle: 'E06', text: '同意楼上说的，人声确实发闷不清亮', context: '帖子C', thread_id: 'th-anon' },
+      { evidence_id: 'ev-m1', record_id: 'earbuds__m1', source_id: 'earbuds', dataset_id: 'earbuds', locator: 'm1', actor_identity: 'Carol', identity_status: 'inferred', evidence_role: 'consumer_spontaneous', handle: 'E07', text: '充电盒盖子用一周就松动异响', context: '帖子D' },
+      { evidence_id: 'ev-m2', record_id: 'earbuds__m2', source_id: 'earbuds', dataset_id: 'earbuds', locator: 'm2', actor_identity: 'unknown', identity_status: 'unknown', evidence_role: 'consumer_spontaneous', handle: 'E08', text: '同款充电盒转轴也有明显松动声', context: '帖子D' },
+      { evidence_id: 'ev-m3', record_id: 'earbuds__m3', source_id: 'earbuds', dataset_id: 'earbuds', locator: 'm3', actor_identity: 'unknown', identity_status: 'unknown', evidence_role: 'consumer_spontaneous', handle: 'E09', text: '换到独立讨论贴里我也遇到盒盖松动问题', context: '帖子E' },
+    ],
+  };
+
+  const baseSpec = {
+    schema_version: '2.0',
+    method: 'inductive-thematic',
+    meta: { title: '耳机体验诊断', subtitle: '独立来源验证', method_name: '通用归纳主题分析', report_type: '定性诊断', data_scope: '耳机评论', date_range: '2026-03', sample_size: '5 条', analysis_date: '2026-12-07' },
+    executive: { headline: '续航与音质存在单源争议', summary: '需核实多来源独立性。', key_conclusions: ['续航掉电抱怨目前来自同一发言者。'], recommendations: ['补充更多独立用户评论。'], overall_confidence: '低', decision_boundary: '仅限当前5条评论。', confirmation_scope: '已在 CP0 确认归纳主题诊断。' },
+    data_sources: [{ source_id: 'earbuds', label: '耳机评论样本', provenance: 'primary', coverage: 'full', record_count: 5, evidence_role: 'consumer_spontaneous' }],
+    sample_ledger: ['共 5 条逻辑记录。'],
+    field_and_role_ledger: ['评论归属 consumer_spontaneous。'],
+    method_visual: { headline: '主题分布', diagnostic_level: 'full_thematic', codebook_summary: '归纳两类主题。', themes: [{ theme_id: 'T1', name: '续航争议', definition: '掉电快抱怨', tension: '个体抱怨与正面体验并存', counter_note: '已有 Bob 反证', evidence_ids: ['ev-a1', 'ev-a2', 'ev-b1'] }] },
+    claim_refs: ['C01'],
+    appendix: { sampling: ['全量 5 条'], parameters: ['归纳编码'], limitations: ['样本量小'], next_steps: ['补充独立样本'] },
+  };
+
+  fs.writeFileSync(path.join(runDir, 'evidence-index.json'), JSON.stringify(evidence, null, 2));
+  fs.writeFileSync(path.join(runDir, 'report-spec.json'), JSON.stringify(baseSpec, null, 2));
+
+  // Case 1: Alice + Alice (same author in same thread) for approved claim -> FAIL
+  fs.writeFileSync(path.join(runDir, 'claim-ledger.json'), JSON.stringify({
+    schema_version: '2.0',
+    claims: [{
+      claim_id: 'C01',
+      claim: '通勤场景下耳机续航衰减严重。',
+      support_ids: ['ev-a1', 'ev-a2'],
+      counter_ids: ['ev-b1'],
+      confidence: '中',
+      confidence_reason: '两条评论提及掉电。',
+      boundary: '仅限当前评论样本。',
+      status: 'approved',
+    }],
+  }, null, 2));
+  assert.equal(runCli(['render', runDir]).status, 0);
+  const rSameAuthor = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(rSameAuthor.status, 1, 'same-author double support MUST fail');
+  assert.ok(JSON.parse(rSameAuthor.stdout).errors.some((e) => e.code === 'insufficient_independent_sources'));
+
+  // Case 2: Same record_id split into ev-a1 + ev-a1b -> FAIL
+  fs.writeFileSync(path.join(runDir, 'claim-ledger.json'), JSON.stringify({
+    schema_version: '2.0',
+    claims: [{
+      claim_id: 'C01',
+      claim: '通勤场景下耳机续航衰减严重。',
+      support_ids: ['ev-a1', 'ev-a1b'],
+      counter_ids: ['ev-b1'],
+      confidence: '中',
+      confidence_reason: '拆成两条节选。',
+      boundary: '仅限当前评论样本。',
+      status: 'approved',
+    }],
+  }, null, 2));
+  assert.equal(runCli(['render', runDir]).status, 0);
+  const rSameRec = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(rSameRec.status, 1, 'same record_id split support MUST fail');
+  assert.ok(JSON.parse(rSameRec.stdout).errors.some((e) => e.code === 'insufficient_independent_sources' || e.code === 'same_record_support'));
+
+  // Case 3: Two unknown actors in the SAME thread (th-anon) -> FAIL
+  fs.writeFileSync(path.join(runDir, 'claim-ledger.json'), JSON.stringify({
+    schema_version: '2.0',
+    claims: [{
+      claim_id: 'C01',
+      claim: '低频调音发闷影响人声清晰度。',
+      support_ids: ['ev-u1', 'ev-u2'],
+      counter_ids: ['ev-b1'],
+      confidence: '中',
+      confidence_reason: '两条匿名跟评。',
+      boundary: '仅限当前评论样本。',
+      status: 'approved',
+    }],
+  }, null, 2));
+  assert.equal(runCli(['render', runDir]).status, 0);
+  const rAnonSameThread = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(rAnonSameThread.status, 1, 'two unknown actors in same thread MUST fail');
+  assert.ok(JSON.parse(rAnonSameThread.stdout).errors.some((e) => e.code === 'insufficient_independent_sources'));
+
+  // Case 3b: 1 named actor (Carol) + 1 unknown actor with NO distinct thread_id and IDENTICAL context (帖子D) & same dataset_id -> MUST FAIL
+  fs.writeFileSync(path.join(runDir, 'claim-ledger.json'), JSON.stringify({
+    schema_version: '2.0',
+    claims: [{
+      claim_id: 'C01',
+      claim: '充电盒盖子在日常使用中容易出现松动异响。',
+      support_ids: ['ev-m1', 'ev-m2'],
+      counter_ids: ['ev-b1'],
+      confidence: '中',
+      confidence_reason: '具名用户加同贴匿名跟评。',
+      boundary: '仅限当前评论样本。',
+      status: 'approved',
+    }],
+  }, null, 2));
+  assert.equal(runCli(['render', runDir]).status, 0);
+  const rMixedSameCtx = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(rMixedSameCtx.status, 1, '1 named actor + 1 unknown actor with no distinct thread_id and identical context MUST fail');
+  assert.ok(JSON.parse(rMixedSameCtx.stdout).errors.some((e) => e.code === 'insufficient_independent_sources'));
+
+  // Case 3c: 1 named actor (Carol, 帖子D) + 1 unknown actor in DISTINCT context (帖子E) -> PASS
+  fs.writeFileSync(path.join(runDir, 'claim-ledger.json'), JSON.stringify({
+    schema_version: '2.0',
+    claims: [{
+      claim_id: 'C01',
+      claim: '充电盒盖子在日常使用中容易出现松动异响。',
+      support_ids: ['ev-m1', 'ev-m3'],
+      counter_ids: ['ev-b1'],
+      confidence: '中',
+      confidence_reason: '具名用户与另一独立讨论贴匿名反馈交叉印证。',
+      boundary: '仅限当前评论样本。',
+      status: 'approved',
+    }],
+  }, null, 2));
+  assert.equal(runCli(['render', runDir]).status, 0);
+  const rMixedDiffCtx = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(rMixedDiffCtx.status, 0, `1 named actor + 1 unknown actor in distinct context should pass:\n${rMixedDiffCtx.stdout}\n${rMixedDiffCtx.stderr}`);
+
+  // Case 4: single_source_downgrade=true with confidence=中 -> FAIL; with confidence=低 -> PASS
+  fs.writeFileSync(path.join(runDir, 'claim-ledger.json'), JSON.stringify({
+    schema_version: '2.0',
+    claims: [{
+      claim_id: 'C01',
+      claim: '通勤场景下耳机续航衰减严重。',
+      support_ids: ['ev-a1', 'ev-a2'],
+      counter_ids: ['ev-b1'],
+      single_source_downgrade: true,
+      confidence: '中',
+      confidence_reason: '单源语料。',
+      boundary: '仅限单一受访者。',
+      status: 'approved',
+    }],
+  }, null, 2));
+  assert.equal(runCli(['render', runDir]).status, 0);
+  const rBadDowngrade = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(rBadDowngrade.status, 1);
+  assert.ok(JSON.parse(rBadDowngrade.stdout).errors.some((e) => e.code === 'single_source_downgrade_requires_low_confidence'));
+
+  fs.writeFileSync(path.join(runDir, 'claim-ledger.json'), JSON.stringify({
+    schema_version: '2.0',
+    claims: [{
+      claim_id: 'C01',
+      claim: '通勤场景下耳机续航衰减严重。',
+      support_ids: ['ev-a1', 'ev-a2'],
+      counter_ids: ['ev-b1'],
+      single_source_downgrade: true,
+      confidence: '低',
+      confidence_reason: '语料内仅有单一用户反馈掉电，显式按单源降信。',
+      boundary: '仅限单一受访者个案线索。',
+      status: 'approved',
+    }],
+  }, null, 2));
+  assert.equal(runCli(['render', runDir]).status, 0);
+  const rOkDowngrade = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(rOkDowngrade.status, 0, `single_source_downgrade with confidence=低 should pass:\n${rOkDowngrade.stdout}\n${rOkDowngrade.stderr}`);
+});
+
+test('quali check rejects empty counter_ids without counter_search_note, unassigned evidence_role, bad metric arithmetic, whole-number collisions, unregistered bare numbers, and missing report closures', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-check-gates-'));
+  t.after(() => rmDir(dir));
+
+  const { runDir, evidenceIndex, claimLedger, metricsLedger, reportSpec } = createInductiveRun(dir);
+  const resetAll = () => {
+    fs.writeFileSync(path.join(runDir, 'evidence-index.json'), JSON.stringify(evidenceIndex, null, 2));
+    fs.writeFileSync(path.join(runDir, 'claim-ledger.json'), JSON.stringify(claimLedger, null, 2));
+    fs.writeFileSync(path.join(runDir, 'metrics-ledger.json'), JSON.stringify(metricsLedger, null, 2));
+    fs.writeFileSync(path.join(runDir, 'report-spec.json'), JSON.stringify(reportSpec, null, 2));
+    assert.equal(runCli(['render', runDir]).status, 0);
+  };
+
+  // 1. Empty counter_ids without counter_search_note -> FAIL
+  resetAll();
+  const noCounter = structuredClone(claimLedger);
+  delete noCounter.claims[1].counter_search_note;
+  fs.writeFileSync(path.join(runDir, 'claim-ledger.json'), JSON.stringify(noCounter, null, 2));
+  assert.equal(runCli(['render', runDir]).status, 0);
+  const rNoCounter = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(rNoCounter.status, 1);
+  assert.ok(JSON.parse(rNoCounter.stdout).errors.some((e) => e.code === 'counter_evidence_required'));
+
+  // Lazy placeholder counter_search_note ("无") -> FAIL
+  noCounter.claims[1].counter_search_note = '无';
+  fs.writeFileSync(path.join(runDir, 'claim-ledger.json'), JSON.stringify(noCounter, null, 2));
+  assert.equal(runCli(['render', runDir]).status, 0);
+  const rLazyCounter = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(rLazyCounter.status, 1);
+  assert.ok(JSON.parse(rLazyCounter.stdout).errors.some((e) => e.code === 'counter_evidence_required'));
+
+  // 2. evidence_role: "unassigned" -> FAIL
+  resetAll();
+  const unassignedEv = structuredClone(evidenceIndex);
+  unassignedEv.entries[0].evidence_role = 'unassigned';
+  fs.writeFileSync(path.join(runDir, 'evidence-index.json'), JSON.stringify(unassignedEv, null, 2));
+  const rUnassigned = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(rUnassigned.status, 1);
+  assert.ok(JSON.parse(rUnassigned.stdout).errors.some((e) => e.code === 'unassigned_evidence_role' || /unassigned/i.test(e.message)));
+
+  // 3. Ratio arithmetic mismatch: 2/5 reported as 90% -> FAIL
+  resetAll();
+  const badPctMetrics = structuredClone(metricsLedger);
+  badPctMetrics.metrics[1].report_tokens = ['2/5', '90%'];
+  fs.writeFileSync(path.join(runDir, 'metrics-ledger.json'), JSON.stringify(badPctMetrics, null, 2));
+  assert.equal(runCli(['render', runDir]).status, 0);
+  const rBadPct = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(rBadPct.status, 1);
+  assert.ok(JSON.parse(rBadPct.stdout).errors.some((e) => e.code === 'metric_percentage_mismatch'));
+
+  // 4. Scalar mismatch: value 32 reported as 99字 -> FAIL
+  resetAll();
+  const badScalar = structuredClone(metricsLedger);
+  badScalar.metrics[3].report_tokens = ['99字'];
+  fs.writeFileSync(path.join(runDir, 'metrics-ledger.json'), JSON.stringify(badScalar, null, 2));
+  assert.equal(runCli(['render', runDir]).status, 0);
+  const rBadScalar = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(rBadScalar.status, 1);
+  assert.ok(JSON.parse(rBadScalar.stdout).errors.some((e) => e.code === 'metric_scalar_mismatch'));
+
+  // 5. Whole-number boundary collision: token "2.6%" MUST NOT match "12.6%"
+  resetAll();
+  const boundaryMetrics = structuredClone(metricsLedger);
+  boundaryMetrics.metrics.push({
+    metric_id: 'tiny-share',
+    kind: 'ratio',
+    label: '边缘提及率',
+    numerator: 26,
+    denominator: 1000,
+    percentage: 2.6,
+    filter: '边界测试',
+    generation: 'manual',
+    report_tokens: ['2.6%'],
+  });
+  fs.writeFileSync(path.join(runDir, 'metrics-ledger.json'), JSON.stringify(boundaryMetrics, null, 2));
+  // Manually replace 2.6% with 12.6% in report.md so substring exists but whole-number does NOT
+  const mdOrig = fs.readFileSync(path.join(runDir, 'report.md'), 'utf8');
+  fs.writeFileSync(path.join(runDir, 'report.md'), `${mdOrig}\n边缘测试提到 12.6%。\n`);
+  const rBoundary = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(rBoundary.status, 1);
+  assert.ok(JSON.parse(rBoundary.stdout).errors.some((e) => e.code === 'missing_metric_token'));
+
+  // 6. Bidirectional reverse unregistered-number scan on BOTH report.md AND report.html
+  resetAll();
+  const mdGood = fs.readFileSync(path.join(runDir, 'report.md'), 'utf8');
+  const htmlGood = fs.readFileSync(path.join(runDir, 'report.html'), 'utf8');
+
+  fs.writeFileSync(path.join(runDir, 'report.md'), mdGood.replace('核心同步能力本身仍有正向认可。', '核心同步能力满意度高达 87%，仍有正向认可。'));
+  const rRogueMd = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(rRogueMd.status, 1, 'unregistered 87% in report.md MUST fail');
+  assert.ok(JSON.parse(rRogueMd.stdout).errors.some((e) => e.code === 'unregistered_report_number' && e.message.includes('87%')));
+
+  fs.writeFileSync(path.join(runDir, 'report.md'), mdGood);
+  fs.writeFileSync(path.join(runDir, 'report.html'), htmlGood.replace('核心同步能力本身仍有正向认可。', '核心同步能力满意度高达 93%，仍有正向认可。'));
+  const rRogueHtml = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(rRogueHtml.status, 1, 'unregistered 93% in report.html MUST fail');
+  assert.ok(JSON.parse(rRogueHtml.stdout).errors.some((e) => e.code === 'unregistered_report_number' && e.message.includes('93%')));
+
+  // 6b. Numeric actor_identity (e.g. real Xiaohongshu nickname "1012") and numeric context in evidence-index MUST NOT false-positive as unregistered_report_number
+  resetAll();
+  const numActorEv = structuredClone(evidenceIndex);
+  numActorEv.entries[0].actor_identity = '1012';
+  numActorEv.entries[0].context = '双11回访 | 500人样本池';
+  fs.writeFileSync(path.join(runDir, 'evidence-index.json'), JSON.stringify(numActorEv, null, 2));
+  assert.equal(runCli(['render', runDir]).status, 0);
+  const rNumActor = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(rNumActor.status, 0, `numeric actor_identity/context from evidence-index must NOT fail unregistered_report_number:\n${rNumActor.stdout}\n${rNumActor.stderr}`);
+
+  // 7. Missing approved claim in report.md or report.html -> FAIL
+  resetAll();
+  const mdDropClaim = fs.readFileSync(path.join(runDir, 'report.md'), 'utf8')
+    .replaceAll('移动端离线编辑与草稿同步不稳定在贬损者与中立者中均引发明显挫败。', '（已删去该条主张）');
+  fs.writeFileSync(path.join(runDir, 'report.md'), mdDropClaim);
+  const rDropClaim = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(rDropClaim.status, 1);
+  assert.ok(JSON.parse(rDropClaim.stdout).errors.some((e) => e.code === 'missing_approved_claim_in_report'));
+
+  // 8. Missing cited evidence handle in report.html -> FAIL
+  resetAll();
+  const htmlDropHandle = fs.readFileSync(path.join(runDir, 'report.html'), 'utf8').replaceAll('E03', 'REMOVED_HANDLE');
+  fs.writeFileSync(path.join(runDir, 'report.html'), htmlDropHandle);
+  const rDropHandle = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(rDropHandle.status, 1);
+  assert.ok(JSON.parse(rDropHandle.stdout).errors.some((e) => e.code === 'missing_evidence_handle_in_report'));
+
+  // 9. Raw HTML embedded in report-spec.json -> FAIL
+  resetAll();
+  const rawHtmlSpec = structuredClone(reportSpec);
+  rawHtmlSpec.executive.decision_boundary = '仅限当前语料 <b>加粗注入</b>';
+  fs.writeFileSync(path.join(runDir, 'report-spec.json'), JSON.stringify(rawHtmlSpec, null, 2));
+  const rRawSpec = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(rRawSpec.status, 1);
+  assert.ok(JSON.parse(rRawSpec.stdout).errors.some((e) => e.code === 'raw_html_in_report_spec'));
+
+  // 10. Direct hot-patch to report.md or report.html without recompiling from report-spec.json -> FAIL report_out_of_sync_with_spec
+  resetAll();
+  const cleanMd = fs.readFileSync(path.join(runDir, 'report.md'), 'utf8');
+  const cleanHtml = fs.readFileSync(path.join(runDir, 'report.html'), 'utf8');
+
+  fs.writeFileSync(path.join(runDir, 'report.md'), cleanMd.replace('核心同步能力本身仍有正向认可。', '核心同步能力本身仍获高度正向评价。'));
+  const rHotPatchMd = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(rHotPatchMd.status, 1, 'hot-patching report.md directly without recompiling MUST fail');
+  assert.ok(
+    JSON.parse(rHotPatchMd.stdout).errors.some((e) => e.code === 'report_out_of_sync_with_spec'),
+    `expected report_out_of_sync_with_spec for report.md, got ${rHotPatchMd.stdout}`,
+  );
+
+  fs.writeFileSync(path.join(runDir, 'report.md'), cleanMd);
+  fs.writeFileSync(path.join(runDir, 'report.html'), cleanHtml.replace('核心同步能力本身仍有正向认可。', '核心同步能力本身仍获高度正向评价。'));
+  const rHotPatchHtml = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(rHotPatchHtml.status, 1, 'hot-patching report.html directly without recompiling MUST fail');
+  assert.ok(
+    JSON.parse(rHotPatchHtml.stdout).errors.some((e) => e.code === 'report_out_of_sync_with_spec'),
+    `expected report_out_of_sync_with_spec for report.html, got ${rHotPatchHtml.stdout}`,
+  );
+});
+
+// ---------------------------------------------------------------------------
+// Slice 5: verified_analysis auto-registration & planners-fact-check E2E handoff
+// ---------------------------------------------------------------------------
+
+test('quali check auto-registers verified_analysis on PASS, preserves provenance ceiling & blind spots, is idempotent, and passes fact-check ledger validate, import-analysis, and surface', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-handoff-e2e-'));
+  t.after(() => rmDir(dir));
+
+  const { runDir } = createInductiveRun(dir, { provenance: 'secondary', coverageStatus: 'partial' });
+  assert.equal(runCli(['render', runDir]).status, 0);
+
+  // 1st run: auto-registers verified_analysis
+  const chk1 = runCli(['check', runDir, '--strict-files']);
+  assert.equal(chk1.status, 0, `check with handoff failed:\n${chk1.stdout}\n${chk1.stderr}`);
+  const out1 = JSON.parse(chk1.stdout);
+  assert.equal(out1.valid, true);
+  assert.equal(out1.handoff?.registered, true);
+  assert.equal(out1.handoff?.provenance, 'secondary', 'must inherit secondary provenance ceiling and never launder to primary');
+
+  const manifestPath = path.join(runDir, 'verified-analysis.json');
+  assert.equal(fs.existsSync(manifestPath), true, 'verified-analysis.json must be written on check PASS');
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  assert.deepEqual(manifest.derived_from_sources, ['nps-open-q2']);
+  const artPaths = manifest.analysis_artifacts.map((a) => (typeof a === 'string' ? a : a.path));
+  for (const expectedArt of ['evidence-index.json', 'claim-ledger.json', 'metrics-ledger.json', 'report.md']) {
+    assert.ok(artPaths.includes(expectedArt), `manifest analysis_artifacts missing ${expectedArt}`);
+  }
+
+  // Validate runDir/source-index.json directly via fact-check.mjs ledger validate
+  const runIdxPath = path.join(runDir, 'source-index.json');
+  const valRunIdx = runFactCheck(['ledger', 'validate', runIdxPath, '--strict-files']);
+  assert.equal(valRunIdx.status, 0, `fact-check ledger validate on run source-index failed:\n${valRunIdx.stdout}\n${valRunIdx.stderr}`);
+  const runIdxDoc = JSON.parse(fs.readFileSync(runIdxPath, 'utf8'));
+  const vaEntry = runIdxDoc.sources.find((s) => s.audit_layer?.mode === 'verified_analysis');
+  assert.ok(vaEntry, 'source-index.json must contain verified_analysis entry');
+  assert.equal(vaEntry.provenance, 'secondary');
+
+  // 2nd run: idempotency check (must NOT fail with verified_analysis_cycle!)
+  const chk2 = runCli(['check', runDir, '--strict-files']);
+  assert.equal(chk2.status, 0, `2nd quali check failed (idempotency):\n${chk2.stdout}\n${chk2.stderr}`);
+
+  // Downstream project imports verified_analysis via fact-check.mjs ledger import-analysis
+  const downstreamDir = path.join(dir, 'bypage-downstream');
+  fs.mkdirSync(path.join(downstreamDir, 'raw'), { recursive: true });
+  const downIdxPath = path.join(downstreamDir, 'source-index.json');
+  assert.equal(runFactCheck(['ledger', 'init', downIdxPath, '--source-root', 'raw']).status, 0);
+  const imp = runFactCheck(['ledger', 'import-analysis', downIdxPath, '--from-analysis', runDir, '--stamp', '--strict-files']);
+  assert.equal(imp.status, 0, `import-analysis failed:\n${imp.stdout}\n${imp.stderr}`);
+
+  const downIdxDoc = JSON.parse(fs.readFileSync(downIdxPath, 'utf8'));
+  const downVa = downIdxDoc.sources.find((s) => s.audit_layer?.mode === 'verified_analysis');
+  assert.equal(downVa.provenance, 'secondary');
+  assert.ok(
+    downIdxDoc.blind_spots.some((b) => b.gap_scope === '3月6日之后未导出开放题'),
+    'downstream source-index must inherit upstream blind_spots[]',
+  );
+  const valDown = runFactCheck(['ledger', 'validate', downIdxPath, '--strict-files']);
+  assert.equal(valDown.status, 0, `downstream ledger validate failed:\n${valDown.stdout}\n${valDown.stderr}`);
+
+  // Downstream draft scanned by fact-check.mjs surface recognizes verified ratio/scalar/quote numbers & catches fabricated ones
+  const draftMd = path.join(downstreamDir, 'by-page.md');
+  fs.writeFileSync(draftMd, [
+    '# 续费与移动端体验诊断页',
+    '',
+    '续费通知与价格透明占比 60%（3/5），移动端离线冲突占 40%（2/5）。',
+    '本批开放题覆盖 5 天，中位字数 32 字；受访者吐槽客服等待 3 天。',
+    '虚构漂移：满意度高达 91%，客诉积压 888 件。',
+    '',
+  ].join('\n'), 'utf8');
+
+  const surf = runFactCheck(['surface', draftMd, '--source-index', downIdxPath]);
+  assert.equal(surf.status, 0, `fact-check surface failed:\n${surf.stdout}\n${surf.stderr}`);
+  const surfDoc = JSON.parse(surf.stdout);
+  const orphans = (surfDoc.unmatched_in_sources ?? []).map((u) => u.surface);
+  for (const okNum of ['60', '3', '5', '40', '2', '32']) {
+    assert.equal(orphans.includes(okNum), false, `verified number ${okNum} must NOT be flagged as orphan; orphans=${JSON.stringify(orphans)}`);
+  }
+  assert.ok(orphans.includes('91'), `fabricated 91 must be flagged as orphan; orphans=${JSON.stringify(orphans)}`);
+  assert.ok(orphans.includes('888'), `fabricated 888 must be flagged as orphan; orphans=${JSON.stringify(orphans)}`);
+});
+
+

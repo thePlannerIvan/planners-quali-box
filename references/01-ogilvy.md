@@ -21,11 +21,13 @@
 
 ### 中大型样本
 
-使用原 Ogilvy 路线：语义主题聚类（BERTopic 或当前经验证实现）→ MMR 多样性采样 → 情绪词典补漏 → 高频/高互动/边缘样本回查。
+使用统一原生语料工具箱（零重型 ML 依赖，全程锁定 `record_id`）：
 
-依赖声明见 `scripts/requirements-ogilvy.txt`。中大型样本无法运行该路线时，先尝试修复运行环境；仍不可用则只能交付“降级阶段诊断”，不得把关键词扫描或少量人工回查描述为完整 Ogilvy 流程。
+1. 运行 `node scripts/quali.mjs corpus profile <normalized-corpus.jsonl>` 识别精确重复、刷屏模板、说话者集中度与分布结构；
+2. 运行 `node scripts/quali.mjs corpus sample` 组合 `stratified`、`extremes`、`tail` 与 `boundary` 生成可复现校准与深读样本，再以语义编码产出 `coded-corpus.jsonl`；
+3. 运行 `node scripts/quali.mjs corpus aggregate` 确定性汇总主题分布并写入 `metrics-ledger.json`。
 
-聚类只负责把阅读变得可管理。必须记录实际算法、参数、降采样、离群比例和随机种子；报告不得把一种算法写成另一种。主题数由数据决定，不设固定配额。
+抽样与编码参数（策略、随机种子、分层字段、排除的刷屏簇）须如实记入方法附录；主题数由材料决定，不设固定配额。
 
 ## 工作流
 
@@ -35,7 +37,7 @@
 
 ### 2. 深化阅读
 
-用 `scripts/deepen.py` 或原始数据按关键词、短语和反义词回查。每个主题回答：
+用 `node scripts/quali.mjs corpus search <normalized-corpus.jsonl>` 按关键词、正则、`--contrastive`（转折张力）和 `--negation`（否定质疑）回查原文并保留 `record_id`。每个主题回答：
 
 - 触发情境是什么；
 - 人们明说的感受与隐含需要分别是什么；
@@ -60,7 +62,7 @@
 
 ## 报告表达
 
-先用 `assets/report-template.md` 写完整 `report.md`，再使用 `assets/report-shell.html` 与 `assets/methods/ogilvy.html` 生成 HTML。视觉是一份层层下潜的编辑型洞察杂志：L1→L2→L3→L4 用深度与色阶表达，文化张力用跨页式对照，不使用通用仪表盘。
+将结论与 L1–L4 下潜结构写入 `report-spec.json`（`method: "ogilvy"`），运行 `node scripts/quali.mjs render <run-dir>` 一次编译同源 `report.md` 与单文件 `report.html`。视觉采用 Editorial Monograph 纸墨编辑型纵深阶梯（L1→L4 哑光赭红渐变色阶，缺证时显式呈现虚线诚实降级截止线）配文化张力桥，不使用通用仪表盘。
 
 页面顺序：一句话文化判断与行动建议 → 数据来源 → L1–L4 下潜地图 → L1/L2 洞察篇章 → L3 张力桥 → 条件性 L4 → 证据、方法与限制。
 

@@ -1,0 +1,122 @@
+# 通用归纳主题分析（Inductive Thematic Analysis）
+
+## 定位与路由信号
+
+当研究问题不预设任何 4A 品牌策略框架（Ogilvy、NeedScope、GWTB、TBWA、Lévi-Strauss、JTBD/MEC、品牌关系或品牌社群），核心目标是**从原始文本中自下而上归纳高频与关键主题、识别主题内部张力与分群差异**时，默认路由本主方法。
+
+典型适用场景：
+
+- 问卷开放题与自由填写原因；
+- NPS 推荐者 / 中立者 / 贬损者原因归因；
+- 产品评价、差评工单、客服记录与体验问题排查；
+- 深度访谈、用户调研纪要或跨渠道自由讨论的主题提炼。
+
+本路线依据 Virginia Braun 与 Victoria Clarke 的反思性主题分析（Reflexive Thematic Analysis）与归纳编码纪律：主题必须从语料语义与语境中生长出来，而不是套用预设营销模型或照抄高频词表。
+
+## 最低证据条件与诚实降级边界
+
+### 最低证据条件
+
+- 规范化后的逻辑记录（`record_id`）包含可理解的完整语境文本，而不只是单个词或符号；
+- 若需做分群对照（如 NPS 推荐者 vs 贬损者、新老版本、不同产品线），原始材料必须带有可追溯的分组字段（映射至 `group` 或 `raw_meta`）；
+- 若语料混杂不同说话者角色（用户原声、客服回复、官方公告），须先拆清 `evidence_role`，不得混池归纳。
+
+### 非品牌场景的诚实降级规则
+
+1. **仅标题 / 短标签 / 碎片关键词**：缺少完整场景与原因表述时，必须诚实降级为**「表层话题 / 标题层归类诊断」**（`diagnostic_level: "title_or_surface_only"`），禁止声称已识别深层因果动机或核心痛点根因。
+2. **非概率样本与语料占比边界**：社媒评论、客服工单与方便抽样开放题不构成总体概率抽样；编码频次与百分比仅代表**「本批已编码语料内占比」**，严禁外推为全量用户或市场总体比例。
+3. **身份置信边界**：匿名问卷、工单或社媒昵称默认维持 `identity_status: "unknown"` 或 `"inferred"`；不得凭口吻、岗位自称或语气将其升格为 `verified`。
+4. **单代理复核边界**：由单一模型或分析师复查边界样例并修订编码本属于**「单代理边界复核」**，严禁冒充双盲编码者间一致率（Cohen's κ / Krippendorff's α）。
+5. **单一发声源降信**：若某项诊断天然仅来源于单一发声主体或单一访谈对象，必须标记 `single_source_downgrade: true` 并将置信度降为 `低`，明示不可推广。
+
+## 工作流
+
+### 1. 语料体检与去噪
+
+使用统一主 CLI 完成入库后，先运行体检识别数据分布、字长分位、分组失衡与刷屏模板：
+
+```bash
+node scripts/quali.mjs corpus profile <normalized-corpus.jsonl> --out profile.json
+```
+
+识别并记录重复提交、机器人/模板刷屏与超高频单一发言者，防止重复刷屏扭曲主题权重。
+
+### 2. 异质抽样与归纳编码本校准
+
+按分组、极值、长尾与转折边界抽取 30–60 条异质样本（大语料按分层扩大）进行开放阅读：
+
+```bash
+node scripts/quali.mjs corpus sample <normalized-corpus.jsonl> --strategy stratified --n 30 --seed 42 --out sample-strat.jsonl
+node scripts/quali.mjs corpus sample <normalized-corpus.jsonl> --strategy tail --n 15 --seed 42 --out sample-tail.jsonl
+node scripts/quali.mjs corpus sample <normalized-corpus.jsonl> --strategy boundary --n 15 --seed 42 --out sample-boundary.jsonl
+```
+
+基于异质样本起草**归纳编码本（Codebook）**，每个候选主题必须写明：
+
+- **主题名称**：表达具体问题、动机或张力，而非笼统名词（例如用「续费前缺少透明提醒引发信任受损」替代「价格问题」）；
+- **纳入边界（Inclusion）**：满足哪些语义特征才归入本主题；
+- **排除边界（Exclusion）**：与相邻主题的切分线，附边界 `record_id` 示例；
+- **单标签 vs 多标签口径**：明确每条记录是归入唯一主主题（可声明互斥 `partition_id`），还是允许同时命中多个主题（严禁声明互斥分区）。
+
+### 3. 全量或分层编码与确定性聚合
+
+将校准后的编码结果写入 `coded-corpus.jsonl`（每行保留规范 `record_id` 与 `code` 或 `codes[]`），由确定性聚合命令生成频次、交叉表与指标账本：
+
+```bash
+# 单标签互斥分类（自动校验分类合计 === 分母）
+node scripts/quali.mjs corpus aggregate coded-corpus.jsonl \
+  --corpus normalized-corpus.jsonl --by code --cross group \
+  --partition primary-theme --out metrics-ledger.json
+
+# 多标签分类（不传 --partition，防止伪造 100% 互斥构成）
+node scripts/quali.mjs corpus aggregate coded-corpus.jsonl \
+  --corpus normalized-corpus.jsonl --by codes --cross group \
+  --out metrics-ledger.json
+```
+
+### 4. 主题张力与反证深挖
+
+合格的主题不是「关键词归堆」，而必须呈现**主题内部的张力、条件差异与反证边界**。对每个核心主题定向检索转折与否定原音：
+
+```bash
+node scripts/quali.mjs corpus search <normalized-corpus.jsonl> --query "<主题关键词>" --contrastive
+node scripts/quali.mjs corpus search <normalized-corpus.jsonl> --query "<主题关键词>" --negation
+```
+
+每个主题须回答四问：
+
+1. **核心模式**：用户反复指出的具体事实、阻碍或诉求是什么？
+2. **内部张力**：同一主题下是否存在两难权衡或条件反转（例如「想要极简操作，但遇到异常时缺少高级排查入口」）？
+3. **分群对比**：在不同分组（如 NPS 推荐者 vs 贬损者、付费 vs 免费、新旧版本）中表现有何差异？
+4. **反证与边界**：哪些真实原音不支持该主题，或限定了它只适用于特定人群/情境？若经定向检索确无反例，必须在 `claim-ledger.json` 写明 `counter_search_note`（说明检索词、范围与未发现原因）。
+
+### 5. 单源编译与硬门禁校验
+
+将结论、主题定义、张力、分群对比、反证与指标引用写入结构化 `report-spec.json`（`method: "inductive-thematic"`），经单源编译与硬门禁完成交付：
+
+```bash
+node scripts/quali.mjs render <run-dir>
+node scripts/quali.mjs check <run-dir>
+```
+
+## 报告表达
+
+单源编译同时产出内容 100% 同源的 `report.md` 与单文件离线 `report.html`：
+
+- **主视觉**：直标频次与占比的水平 SVG 条形图（直接绑定 `metrics-ledger.json`）+ 主题张力与反证卡片（呈现定义、内部张力、分群差异与反证边界）；
+- **页面顺序**：一句话核心诊断与优先行动 → 数据来源与样本账目 → 主题频次分布图与主题张力剖面 → 分主题原音证据与反证 → 折叠附录（抽样、编码参数、机器定位索引与局限）。
+- **正文洁净度**：正文只出现短可读代号（如 `E01`），所有 `record_id`、`locator` 与原始文件名收进折叠附录。
+
+## 专属 Gate
+
+- 主题由校准后的归纳编码本产出，而非高频词表直抄或硬套 4A 品牌框架；
+- 多标签编码绝不伪装成合计 100% 的互斥构成，互斥 `partition_id` 经 `corpus aggregate` 确定性复算一致；
+- 每条 `approved` 主题主张至少由两条来自独立说话者或独立语境的 `evidence_id` 支撑（单来源语料须显式 `single_source_downgrade: true` 且置信度降为 `低`）；
+- 每条 `approved` 主张必须具备显式 `counter_ids` 或经检索留痕的 `counter_search_note`；
+- 仅标题/短标签语料已诚实降级为表层归类诊断，且未把语料内占比表述为总体市场代表性比例；
+- 所有数字、过审主张与证据代号通过 `quali.mjs check` 双向校验。
+
+## 权威来源
+
+- Braun, V. & Clarke, V. (2006), *Using thematic analysis in psychology*, Qualitative Research in Psychology 3(2), 77–101, DOI `10.1080/14780887.2006.9682034`。
+- Braun, V. & Clarke, V. (2021), *Thematic Analysis: A Practical Guide*, SAGE Publications。

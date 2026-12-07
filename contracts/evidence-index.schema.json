@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "planners-quali-box/evidence-index/2.0",
+  "title": "QualiBox Evidence Index",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "entries"],
+  "properties": {
+    "schema_version": {
+      "enum": ["2.0"]
+    },
+    "entries": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "evidence_id",
+          "record_id",
+          "source_id",
+          "dataset_id",
+          "locator",
+          "actor_identity",
+          "identity_status",
+          "evidence_role",
+          "handle",
+          "text",
+          "context"
+        ],
+        "properties": {
+          "evidence_id": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+            "description": "Unique citation entry ID; multiple evidence_ids may derive from the same record_id with distinct excerpts or evidence_roles"
+          },
+          "record_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Stable logical record ID in normalized-corpus.jsonl"
+          },
+          "source_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+            "description": "File-level source_id registered in source-index.json"
+          },
+          "dataset_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "locator": {
+            "type": "string",
+            "minLength": 1
+          },
+          "actor_identity": {
+            "type": "string",
+            "minLength": 1
+          },
+          "identity_status": {
+            "enum": ["verified", "inferred", "unknown"]
+          },
+          "evidence_role": {
+            "type": "string",
+            "minLength": 1,
+            "not": {
+              "const": "unassigned"
+            }
+          },
+          "handle": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9-]{0,15}$",
+            "description": "Clean short reader-facing citation handle (e.g. E01)"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Verbatim ordered excerpt segments traceable to normalized-corpus.jsonl"
+          },
+          "context": {
+            "type": "string"
+          },
+          "thread_id": {
+            "type": ["string", "null"]
+          },
+          "redaction_note": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Required when text uses bracketed [...] privacy redaction"
+          }
+        }
+      }
+    }
+  }
+}

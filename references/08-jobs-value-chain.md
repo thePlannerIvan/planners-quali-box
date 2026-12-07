@@ -46,7 +46,7 @@ Laddering 是通过持续追问“为什么这很重要”来引出 MEC 的访�
 
 一句话核心进展 → 情境与任务地图 → 关键 A-C-V 链 → 阻碍和替代 → 证据/反证 → 可验证的产品、体验或沟通假设。
 
-先完成 `report.md`，再用 `assets/report-shell.html` 与 `assets/methods/jobs-value-chain.html` 生成 HTML。主图展示情境—核心 Job 与有证据的 A-C-V 连接；推断链和显式链必须视觉区分。
+将情境、核心任务、期望结果、A-C-V 链及阻碍替代写入 `report-spec.json`（`method: "jobs-value-chain"`），运行 `node scripts/quali.mjs render <run-dir>` 一次编译同源 `report.md` 与单文件 `report.html`。主图展示「情境 → 核心任务 → 期望结果」阶梯流及 A–C–V 价值链，并以实线（同受访者显式链）与虚线（跨文本聚合假设）严格区分证据强度。
 
 ## 权威来源
 

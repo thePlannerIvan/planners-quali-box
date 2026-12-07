@@ -1,24 +1,33 @@
-# 脚本路线
+# 脚本与统一 CLI 路由
 
-脚本只负责整理、检索和建立证据锚点，不替代方法判断。调用 Python 时使用当前工作区认可的 Python runner，不要假定裸 `python` 命令。
+脚本只负责确定性的入库规范化、语料体检、抽样检索、归组聚合、单源编译与硬门禁校验，不替代语义判断与方法路由。全部参数权威以对应子命令 `--help` 输出为准。
 
-| 脚本 | 默认用于 | 不应用于 |
+## 唯一主 CLI：`scripts/quali.mjs`
+
+零外部 npm 依赖、零重型 ML 依赖（纯 Node ESM）；仅在读取多工作表 `.xlsx`/`.xls` 时调用可选轻量 `scripts/lib/read_excel.py`（依赖 `openpyxl` / `xlrd`，缺失时给出单行安装提示）。
+
+| 命令 | 调用时机（Seam）与职责 | 产出与消费方式 |
 |---|---|---|
-| `prepare_corpus.mjs` | CSV/TSV/JSON 在 CP0 确认后一次性规范化，生成稳定 `source_id`、`normalized-corpus.jsonl` 和 `source-index.json`（`source-index/2.1.0`，由公共底座 `planners-fact-check` 的 `source-index.mjs` 写入与校验） | 不替代 Excel 原生读取、语义编码或方法路由 |
-| `phase1_analyze.py` | Ogilvy 的大样本语义主题发现、MMR 采样和情绪补漏；依赖见 `scripts/requirements-ogilvy.txt` | GWTB 策略句、NeedScope 坐标的直接判定 |
-| `deepen.py` | Ogilvy 主题的原文回查；支持 `--text-col`，输出稳定行 ID | 用命中次数代替 L2/L3 |
-| `extract_wordfreq.py` | GWTB 按品牌/证据角色做轻量词频入口 | 用高频词直接填 GET/WHO/TO/BY |
-| `preprocess_comments.py` | Levi-Strauss 的阅读导航、情绪线索与候选结构材料 | 用聚类直接生成二元对立或趋势；缺 sklearn 时只输出通用未聚类导航，不执行领域词硬编码 |
-| `render_report.mjs` | 把已审阅的 `report-data.json` 与**本 Skill 的** shell / 方法模块在本地（`scripts/lib/report-assembly.mjs`）装配成单文件 HTML，写盘前拦截外链与未解析占位符 | 不从原始语料发明结论；不为每个项目重写生成器 |
-| `validate_run.mjs` | 最终一次检查证据与主张 schema、规范化语料回源、数字账本、报告存在性与 HTML 机械契约 | 不判断洞察深度，不调用视觉模型，不重跑分析 |
-| `review_report.mjs` | Validator 通过后，用一次浏览器会话生成桌面、移动端、打印与 DOM 审计产物 | 不替代语义审阅；没有明确异常时不重复截图 |
+| `node scripts/quali.mjs ingest <corpus-config.json> <out-dir>` | CP0 确认后一次性规范化 CSV / TSV / JSON / JSONL / Excel（严格保持逻辑记录 ≠ 物理行） | 写出带稳定 `record_id` 与文件级 `source_id` 的 `normalized-corpus.jsonl`，并经 `planners-fact-check` 批量写入盖章 `source-index.json`（自动跳过 `unread`/`excluded` 读盘并分离 `read_scope` 与 `gap_scope`） |
+| `node scripts/quali.mjs corpus profile <corpus.jsonl>` | 入库后体检语料规模、空值、字长分位、时间跨度、分组/角色分布、说话者集中度及精确/近似重复与模板刷屏 | stdout JSON 或 `--out profile.json`（保留每组 `sample_record_ids`） |
+| `node scripts/quali.mjs corpus sample <corpus.jsonl> --strategy <mode> --n <k>` | Stage 2 校准与 Stage 3 深读抽样（`stratified` / `extremes` / `tail` / `boundary` / `random`，带 `--seed` 可复现） | stdout JSON 或 `--out sample.jsonl`（完整保留原记录与 `record_id`） |
+| `node scripts/quali.mjs corpus search <corpus.jsonl>` | 按 `--query`、`--regex`、`--contrastive`（中英文转折/张力）、`--negation`、`--exclude` 及元数据过滤回查原文 | stdout JSON 或 `--out results.json`，直接返回 `record_id`、`source_id`、`actor_identity`、`context`、`text` 与命中片段 |
+| `node scripts/quali.mjs corpus group <corpus.jsonl> --by <actor\|thread>` | 品牌关系时间线（`--by actor`）与品牌社群回复链及成员互评深度（`--by thread`） | stdout JSON 或 `--out groups.json`，全程保留有序 `record_id` |
+| `node scripts/quali.mjs corpus aggregate <coded-corpus.jsonl> --corpus <corpus.jsonl>` | 汇总模型编码结果，强校验全部 `record_id` 存在且唯一，确定性计算单/多标签频次、交叉表与互斥分区合计 | stdout JSON 并可选写入/增量更新合规 `metrics-ledger.json` |
+| `node scripts/quali.mjs render <run-dir>` | Stage 5 从单一结构化 `report-spec.json` + 三本规范账本同步编译双格式报告（禁止 JSON 嵌入原始 HTML） | 一次产出内容 100% 同源的 `report.md` 与离线单文件 `report.html`（含标准署名水印与 `<meta name="artifact-version">`） |
+| `node scripts/quali.mjs check <run-dir>` | 唯一确定性完成门禁：校验来源台账与禁 `summary` 支撑正式主张、逐字回溯与脱敏声明、独立说话者/语境、显式反证、禁 `unassigned` 角色、比率/标量指标复算与双向整词数字扫描、双格式成稿闭环 | stdout JSON 回执与 stderr 诊断；通过后自动写出 `verified-analysis.json` 并经 `planners-fact-check` 登记 `verified_analysis` 交接层 |
+| `node scripts/quali.mjs visual-smoke <report.html> [out-dir]` | 单次无头 Chromium 会话执行桌面 1440×900 首屏、方法主图、移动 390px、打印 PDF 与零控制台错误自检 | 产出 `report-review.json` 与高清截图供一次目标目检 |
 
-`corpus-config.json` 是当次输入映射，只保留数据集 ID、路径、格式、`provenance`（`primary|secondary|press|summary`，也可通过 `--provenance` 传入；非 `unread` 数据集不可缺省，绝不静默标为 `primary`）、记录路径、原文/定位/身份/语境字段。JSON 默认要求 `locator_fields`；确实无逻辑 ID 时才显式允许 `allow_positional_locator: true`。它的消费者是 `prepare_corpus.mjs`；不要把方法标签、结论或临时思考写进配置。`coverage_status` 不是 full 的数据集，必须在同一份配置的 `blind_spots` 里逐条写 `{dataset, scope, reason, impact}` —— 缺一条或漏字段生成器当场失败、不写 `source-index.json`，不会拖到最后的 `validate_run` 才红。
+## 规范化契约（`contracts/`）
 
-`metrics-ledger.json` 是 `validate_run.mjs` 消费的数字账本。当报告没有数字主张时可不生成；一旦出现比例、计数排序或“多数/最大”类表述，必须生成。每项用 `report_tokens` 列出 Markdown 和 HTML 中都应出现的最短数字字面，例如 `49/525` 和 `9%`；不要放整段文字。
+- `contracts/evidence-index.schema.json`：使用唯一 `evidence_id`（允许同一 `record_id` 衍生多条不同节选或 `evidence_role`）、`record_id`、`source_id`、`dataset_id`、`locator`、`actor_identity`、`identity_status`、`evidence_role`（严禁 `"unassigned"`）、干净短代号 `handle`、`text`、`context` 与可选 `redaction_note`。
+- `contracts/claim-ledger.schema.json`：记录 `claim_id`、`claim`、`support_ids[]`、`counter_ids[]`、空反证时必填的 `counter_search_note`、单源语料降信开关 `single_source_downgrade`、`confidence`、`confidence_reason`、`boundary` 与 `status`。
+- `contracts/metrics-ledger.schema.json`：同时支持 `kind: "ratio"`（比率/构成与互斥 `partition_id`）及 `kind: "scalar"`（非比率标量统计，含 `value`、`unit`、`denominator_note`）。
+- `contracts/report-spec.schema.json`：覆盖全部 8+1 套主方法（含 `inductive-thematic` 与单/多品牌 `gwtb`）的纯结构化报告规格，严禁嵌入任何原始 HTML 标签。
 
-NeedScope 以对象过滤、证据角色和二维情感编码为主；TBWA 以惯例句式、抱怨、绕行与异常信号为主。两者目前没有强制共享脚本，避免为自动化而牺牲方法质量。
+## 配置与落盘约定
 
-所有输出写入任务目录，例如 `outputs/<project>/<method>/`。Levi-Strauss 路线若生成 `all_quotes.json`，其中的 `quotes`、`source_id` 与 `cluster_ids` 只用于回查和阅读导航。
-
-Ogilvy 中大型样本的核心语义聚类缺依赖时，不允许以词频扫描冒充等价降级；输出阶段诊断并在 `report.md`、HTML 首屏和 run-notes 中说明缺失步骤。Levi-Strauss 的聚类只是导航，缺依赖时可以继续，但必须显示 `unclustered_dependency_fallback`。
+- `corpus-config.json` 仅描述本次输入映射：`dataset_id`（文件级 `source_id`，仅含 `[A-Za-z0-9._-]`）、`path`、`format`、`provenance`（`primary|secondary|press|summary`，非 `unread`/`excluded` 必填）、字段映射（`text_fields`、`locator_fields`、`actor_field`、`evidence_role` / `evidence_role_field`、`parent_field`、`thread_field`、`timestamp_field`、`engagement_field`、`group_field`、`context_fields`）及覆盖范围（`read_scope`、`gap_scope`、`coverage_reason`、`impact_if_incomplete`）。
+- 嵌套 JSON 指定 `record_path` 时默认要求提供 `locator_fields`；确实缺少自然逻辑 ID 时才显式声明 `allow_positional_locator: true`。
+- `partial` / `sampled` 数据集必须分别提供 `read_scope` 与 `gap_scope`（连同 `reason` 与 `impact`）；`unread` / `excluded` 数据集必须提供 `reason` 与 `impact`，入库时跳过磁盘读取与语料输出。
+- 所有运行产物写入当次任务输出目录（如 `outputs/<project>/<method>/`），保持 Skill 目录洁净。

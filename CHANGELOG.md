@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-07 — v3.0.0（深模块单入口 CLI、原生语料工具箱、8+1 出版级结构图与 `verified_analysis` 交接）
+
+- **唯一深模块 CLI（`scripts/quali.mjs`）**：收口 `ingest` / `corpus`（`profile` / `sample` / `search` / `group` / `aggregate`）/ `render` / `check` / `visual-smoke` 五大子命令，彻底退役四套断链旧 Python 脚本与旧校验入口；原生支持 CSV/TSV/JSON/JSONL/Excel，跳过 `unread`/`excluded` 读盘，全程保持稳定 `record_id` 与零重型 ML/npm 依赖。
+- **方法版图 8 → 8+1**：保留全部 8 条品牌/消费者定性主路线并扩展 `gwtb` 原生支持 2–8 品牌并排对照矩阵，新增第 9 条主路线「通用归纳主题分析（`inductive-thematic`）」作为开放题、NPS 与产品/客服反馈的默认路由。
+- **单源结构化编译与 9 套出版级 SVG 结构图**：淘汰 JSON 内嵌原始 HTML 与手算坐标，消费 `report-spec.json` 同步编译 100% 同源的 `report.md` 与 `Editorial Monograph Paper` 离线单文件 `report.html`（含 `<meta name="artifact-version">` 兼容交付后可选 `open-artifact` 空间批注）；9 套方法各自渲染不可互换的数据驱动 SVG 结构图，清零旧版刺眼黄底、装饰竖线与重阴影。
+- **硬核门禁与全链交接**：`quali.mjs check` 拦截 `provenance: "summary"` 支撑正式主张、同作者/同对话链伪双证据、空反证、未分配 `evidence_role`、算术漂移与成稿漏写，同时放行原文自带的平台方括号表情（如 `[笑哭R]`/`[doge]`）与纯数字昵称；通过后自动登记 `verified_analysis` 并完整继承上游 `provenance` 上限与 `blind_spots[]`，支持输出 `coded-corpus.jsonl` 交接 `planners-quanti-box` 与下游主产线。
+- **文档瘦身与非线性重入**：`SKILL.md` 收敛至 `OKR / Tools / Playbook` 精简结构，补充领域词表 `GLOSSARY.md` 与中途重入入口，回归测试统一收口至 `node evals/run.mjs`。
+
 ## 2026-09-26 — v0.3.0（报告装配交给公共件）
 
 - `scripts/render_report.mjs` 从自实现变成**薄壳**：装配（`{{REPORT_CONTENT}}` 落点、占位符、水印注入、**未解析占位符就不写盘**）交给公共件 `planners-report-kit`。

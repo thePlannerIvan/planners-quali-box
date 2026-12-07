@@ -37,7 +37,7 @@
 
 社群成熟度判断 → 关系结构 → 三标志证据板 → 内外边界与成员角色 → 社群风险/机会 → 进一步观察计划。
 
-先完成 `report.md`，再用 `assets/report-shell.html` 与 `assets/methods/brand-community.html` 生成 HTML。主图展示消费者—品牌—消费者关系及三标志；缺关系字段时不得用装饰性网络图制造社群存在感。
+将成员组关系、社群成熟度边界与三标志证据写入 `report-spec.json`（`method: "brand-community"`），运行 `node scripts/quali.mjs render <run-dir>` 一次编译同源 `report.md` 与单文件 `report.html`。主图展示成员—品牌—成员关系网络结构与三标志证据板；未证实成熟社群时成员间连线自动以虚线诚实标示，不制造虚假社群存在感。
 
 ## 权威来源
 

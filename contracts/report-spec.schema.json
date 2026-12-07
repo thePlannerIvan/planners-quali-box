@@ -1,0 +1,622 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "planners-quali-box/report-spec/2.0",
+  "title": "QualiBox Structured Report Specification (Single-Source MD + HTML)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "method",
+    "meta",
+    "executive",
+    "data_sources",
+    "sample_ledger",
+    "field_and_role_ledger",
+    "method_visual",
+    "claim_refs",
+    "appendix"
+  ],
+  "properties": {
+    "schema_version": {
+      "enum": ["2.0"]
+    },
+    "method": {
+      "enum": [
+        "ogilvy",
+        "needscope",
+        "gwtb",
+        "tbwa",
+        "levi-strauss",
+        "jobs-value-chain",
+        "brand-relationship",
+        "brand-community",
+        "inductive-thematic"
+      ]
+    },
+    "meta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title",
+        "subtitle",
+        "method_name",
+        "report_type",
+        "data_scope",
+        "date_range",
+        "sample_size",
+        "analysis_date"
+      ],
+      "properties": {
+        "title": { "type": "string", "minLength": 1 },
+        "subtitle": { "type": "string", "minLength": 1 },
+        "method_name": { "type": "string", "minLength": 1 },
+        "report_type": { "type": "string", "minLength": 1 },
+        "data_scope": { "type": "string", "minLength": 1 },
+        "date_range": { "type": "string", "minLength": 1 },
+        "sample_size": { "type": "string", "minLength": 1 },
+        "analysis_date": { "type": "string", "minLength": 1 },
+        "auxiliary_lenses": {
+          "type": "array",
+          "maxItems": 2,
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "executive": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "headline",
+        "summary",
+        "key_conclusions",
+        "recommendations",
+        "overall_confidence",
+        "decision_boundary",
+        "confirmation_scope"
+      ],
+      "properties": {
+        "headline": { "type": "string", "minLength": 1 },
+        "summary": { "type": "string", "minLength": 1 },
+        "key_conclusions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "recommendations": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 5,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "overall_confidence": { "enum": ["高", "中", "低"] },
+        "overall_confidence_note": { "type": "string", "minLength": 1 },
+        "decision_boundary": { "type": "string", "minLength": 1 },
+        "confirmation_scope": { "type": "string", "minLength": 1 }
+      }
+    },
+    "data_sources": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["source_id", "label", "provenance", "coverage", "record_count", "evidence_role"],
+        "properties": {
+          "source_id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$" },
+          "label": { "type": "string", "minLength": 1 },
+          "provenance": { "enum": ["primary", "secondary", "press", "summary"] },
+          "coverage": { "enum": ["full", "partial", "sampled", "excluded", "unread"] },
+          "record_count": { "type": "integer", "minimum": 0 },
+          "evidence_role": { "type": "string", "minLength": 1 },
+          "notes": { "type": "string" }
+        }
+      }
+    },
+    "sample_ledger": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "field_and_role_ledger": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "method_visual": {
+      "type": "object",
+      "minProperties": 1
+    },
+    "claim_refs": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "metric_refs": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "appendix": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sampling", "parameters", "limitations", "next_steps"],
+      "properties": {
+        "sampling": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "parameters": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "limitations": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "next_steps": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "method": { "const": "ogilvy" } } },
+      "then": { "properties": { "method_visual": { "$ref": "#/$defs/ogilvyVisual" } } }
+    },
+    {
+      "if": { "properties": { "method": { "const": "needscope" } } },
+      "then": { "properties": { "method_visual": { "$ref": "#/$defs/needscopeVisual" } } }
+    },
+    {
+      "if": { "properties": { "method": { "const": "gwtb" } } },
+      "then": { "properties": { "method_visual": { "$ref": "#/$defs/gwtbVisual" } } }
+    },
+    {
+      "if": { "properties": { "method": { "const": "tbwa" } } },
+      "then": { "properties": { "method_visual": { "$ref": "#/$defs/tbwaVisual" } } }
+    },
+    {
+      "if": { "properties": { "method": { "const": "levi-strauss" } } },
+      "then": { "properties": { "method_visual": { "$ref": "#/$defs/leviStraussVisual" } } }
+    },
+    {
+      "if": { "properties": { "method": { "const": "jobs-value-chain" } } },
+      "then": { "properties": { "method_visual": { "$ref": "#/$defs/jobsValueChainVisual" } } }
+    },
+    {
+      "if": { "properties": { "method": { "const": "brand-relationship" } } },
+      "then": { "properties": { "method_visual": { "$ref": "#/$defs/brandRelationshipVisual" } } }
+    },
+    {
+      "if": { "properties": { "method": { "const": "brand-community" } } },
+      "then": { "properties": { "method_visual": { "$ref": "#/$defs/brandCommunityVisual" } } }
+    },
+    {
+      "if": { "properties": { "method": { "const": "inductive-thematic" } } },
+      "then": { "properties": { "method_visual": { "$ref": "#/$defs/inductiveThematicVisual" } } }
+    }
+  ],
+  "$defs": {
+    "stringList": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "ogilvyVisual": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["headline", "levels", "tension"],
+      "properties": {
+        "headline": { "type": "string", "minLength": 1 },
+        "levels": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["level", "title", "summary"],
+            "properties": {
+              "level": { "enum": ["L1", "L2", "L3", "L4"] },
+              "title": { "type": "string", "minLength": 1 },
+              "summary": { "type": "string", "minLength": 1 },
+              "status": { "enum": ["supported", "conditional", "insufficient"] },
+              "claim_ids": { "$ref": "#/$defs/stringList" }
+            }
+          }
+        },
+        "tension": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["title", "old_norm", "old_norm_evidence", "new_desire", "new_desire_evidence"],
+          "properties": {
+            "title": { "type": "string", "minLength": 1 },
+            "old_norm": { "type": "string", "minLength": 1 },
+            "old_norm_evidence": { "type": "string", "minLength": 1 },
+            "new_desire": { "type": "string", "minLength": 1 },
+            "new_desire_evidence": { "type": "string", "minLength": 1 },
+            "unresolved_cost": { "type": "string", "minLength": 1 }
+          }
+        }
+      }
+    },
+    "needscopeVisual": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["headline", "markers", "gap"],
+      "properties": {
+        "headline": { "type": "string", "minLength": 1 },
+        "markers": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["label", "role", "angle_deg", "radius", "space"],
+            "properties": {
+              "label": { "type": "string", "minLength": 1 },
+              "role": { "enum": ["brand_intent", "consumer_experience", "competitor", "desired"] },
+              "angle_deg": { "type": "number", "minimum": 0, "maximum": 360 },
+              "radius": { "type": "number", "minimum": 0, "maximum": 1 },
+              "uncertainty_radius": { "type": "number", "minimum": 0, "maximum": 0.45 },
+              "space": { "enum": ["Yellow", "Red", "Purple", "Blue", "Brown", "Orange"] },
+              "note": { "type": "string" },
+              "claim_ids": { "$ref": "#/$defs/stringList" }
+            }
+          }
+        },
+        "gap": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["current_position", "desired_position", "explanation"],
+          "properties": {
+            "current_position": { "type": "string", "minLength": 1 },
+            "desired_position": { "type": "string", "minLength": 1 },
+            "explanation": { "type": "string", "minLength": 1 }
+          }
+        }
+      }
+    },
+    "gwtbCell": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["statement", "reason", "evidence_ids"],
+      "properties": {
+        "statement": { "type": "string", "minLength": 1 },
+        "reason": { "type": "string", "minLength": 1 },
+        "evidence_ids": { "$ref": "#/$defs/stringList" }
+      }
+    },
+    "gwtbVisual": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["headline", "mode", "brands", "officiality_review"],
+      "properties": {
+        "headline": { "type": "string", "minLength": 1 },
+        "mode": { "enum": ["single", "multi-brand"] },
+        "brands": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["brand", "officiality_note", "get", "who", "to", "by"],
+            "properties": {
+              "brand": { "type": "string", "minLength": 1 },
+              "officiality_note": { "type": "string", "minLength": 1 },
+              "official_coverage": { "enum": ["verified_official", "mixed", "inferred_only", "title_only"] },
+              "confidence": { "enum": ["高", "中", "低"] },
+              "get": { "$ref": "#/$defs/gwtbCell" },
+              "who": { "$ref": "#/$defs/gwtbCell" },
+              "to": { "$ref": "#/$defs/gwtbCell" },
+              "by": { "$ref": "#/$defs/gwtbCell" }
+            }
+          }
+        },
+        "comparison_summary": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["dimension", "insight"],
+            "properties": {
+              "dimension": { "type": "string", "minLength": 1 },
+              "insight": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        "officiality_review": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "mode": { "const": "single" } } },
+          "then": { "properties": { "brands": { "minItems": 1, "maxItems": 1 } } }
+        },
+        {
+          "if": { "properties": { "mode": { "const": "multi-brand" } } },
+          "then": { "properties": { "brands": { "minItems": 2, "maxItems": 8 } } }
+        }
+      ]
+    },
+    "tbwaVisual": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["headline", "disruption_path", "conventions"],
+      "properties": {
+        "headline": { "type": "string", "minLength": 1 },
+        "disruption_path": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["convention", "fatigue", "vision", "disruption_action", "fine_line"],
+          "properties": {
+            "convention": { "type": "string", "minLength": 1 },
+            "fatigue": { "type": "string", "minLength": 1 },
+            "vision": { "type": "string", "minLength": 1 },
+            "disruption_action": { "type": "string", "minLength": 1 },
+            "fine_line": { "type": "string", "minLength": 1 }
+          }
+        },
+        "conventions": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["title", "layer", "maintained_by", "fatigue_signal"],
+            "properties": {
+              "title": { "type": "string", "minLength": 1 },
+              "layer": { "type": "string", "minLength": 1 },
+              "maintained_by": { "type": "string", "minLength": 1 },
+              "fatigue_signal": { "type": "string", "minLength": 1 },
+              "evidence_ids": { "$ref": "#/$defs/stringList" }
+            }
+          }
+        }
+      }
+    },
+    "leviStraussVisual": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["headline", "opposition", "transformation", "trend_hypotheses"],
+      "properties": {
+        "headline": { "type": "string", "minLength": 1 },
+        "opposition": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["pole_a", "pole_a_evidence", "pole_b", "pole_b_evidence", "mediator"],
+          "properties": {
+            "pole_a": { "type": "string", "minLength": 1 },
+            "pole_a_evidence": { "type": "string", "minLength": 1 },
+            "pole_b": { "type": "string", "minLength": 1 },
+            "pole_b_evidence": { "type": "string", "minLength": 1 },
+            "mediator": { "type": "string", "minLength": 1 },
+            "mediator_status": { "type": "string" }
+          }
+        },
+        "transformation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["formula", "explanation"],
+          "properties": {
+            "formula": { "type": "string", "minLength": 1 },
+            "explanation": { "type": "string", "minLength": 1 }
+          }
+        },
+        "trend_hypotheses": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["title", "shift", "trigger", "observable_signal", "invalidation", "confidence"],
+            "properties": {
+              "title": { "type": "string", "minLength": 1 },
+              "shift": { "type": "string", "minLength": 1 },
+              "trigger": { "type": "string", "minLength": 1 },
+              "observable_signal": { "type": "string", "minLength": 1 },
+              "invalidation": { "type": "string", "minLength": 1 },
+              "confidence": { "enum": ["高", "中", "低"] }
+            }
+          }
+        }
+      }
+    },
+    "jobsValueChainVisual": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["headline", "context_trigger", "context_evidence", "core_job", "job_outcome", "acv_chains"],
+      "properties": {
+        "headline": { "type": "string", "minLength": 1 },
+        "context_trigger": { "type": "string", "minLength": 1 },
+        "context_evidence": { "type": "string", "minLength": 1 },
+        "core_job": { "type": "string", "minLength": 1 },
+        "job_outcome": { "type": "string", "minLength": 1 },
+        "acv_chains": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["attribute", "consequence", "value", "chain_type"],
+            "properties": {
+              "attribute": { "type": "string", "minLength": 1 },
+              "consequence": { "type": "string", "minLength": 1 },
+              "value": { "type": "string", "minLength": 1 },
+              "chain_type": { "enum": ["explicit", "aggregated_hypothesis"] },
+              "evidence_ids": { "$ref": "#/$defs/stringList" }
+            }
+          }
+        },
+        "barriers_and_alternatives": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "label", "detail"],
+            "properties": {
+              "kind": { "enum": ["barrier", "alternative"] },
+              "label": { "type": "string", "minLength": 1 },
+              "detail": { "type": "string", "minLength": 1 }
+            }
+          }
+        }
+      }
+    },
+    "brandRelationshipVisual": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["headline", "diagnostic_level", "events", "dimensions", "maintenance_and_fracture"],
+      "properties": {
+        "headline": { "type": "string", "minLength": 1 },
+        "diagnostic_level": { "enum": ["full_relationship", "relationship_signal"] },
+        "events": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["stage", "event"],
+            "properties": {
+              "stage": { "type": "string", "minLength": 1 },
+              "event": { "type": "string", "minLength": 1 },
+              "actor_signal": { "type": "string" },
+              "evidence_ids": { "$ref": "#/$defs/stringList" }
+            }
+          }
+        },
+        "dimensions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "status", "summary"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "status": { "enum": ["supported", "mixed", "insufficient"] },
+              "summary": { "type": "string", "minLength": 1 },
+              "counter": { "type": "string" },
+              "evidence_ids": { "$ref": "#/$defs/stringList" }
+            }
+          }
+        },
+        "maintenance_and_fracture": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["maintenance", "fracture"],
+          "properties": {
+            "maintenance": { "type": "string", "minLength": 1 },
+            "fracture": { "type": "string", "minLength": 1 }
+          }
+        }
+      }
+    },
+    "brandCommunityVisual": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "headline",
+        "maturity_level",
+        "maturity_boundary",
+        "member_group_a",
+        "brand_node",
+        "member_group_b",
+        "markers",
+        "boundaries_and_roles"
+      ],
+      "properties": {
+        "headline": { "type": "string", "minLength": 1 },
+        "maturity_level": { "enum": ["established_community", "early_signal", "event_gathering", "shared_preference"] },
+        "maturity_boundary": { "type": "string", "minLength": 1 },
+        "member_group_a": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "relations"],
+          "properties": {
+            "name": { "type": "string", "minLength": 1 },
+            "relations": { "type": "string", "minLength": 1 }
+          }
+        },
+        "brand_node": { "type": "string", "minLength": 1 },
+        "member_group_b": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "relations"],
+          "properties": {
+            "name": { "type": "string", "minLength": 1 },
+            "relations": { "type": "string", "minLength": 1 }
+          }
+        },
+        "markers": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "state", "summary"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "state": { "enum": ["established", "signal", "insufficient"] },
+              "summary": { "type": "string", "minLength": 1 },
+              "counter": { "type": "string" },
+              "evidence_ids": { "$ref": "#/$defs/stringList" }
+            }
+          }
+        },
+        "boundaries_and_roles": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "inductiveThematicVisual": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["headline", "diagnostic_level", "codebook_summary", "themes"],
+      "properties": {
+        "headline": { "type": "string", "minLength": 1 },
+        "diagnostic_level": { "enum": ["full_thematic", "title_or_surface_only"] },
+        "codebook_summary": { "type": "string", "minLength": 1 },
+        "themes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["theme_id", "name", "definition", "tension", "counter_note"],
+            "properties": {
+              "theme_id": { "type": "string", "minLength": 1 },
+              "name": { "type": "string", "minLength": 1 },
+              "definition": { "type": "string", "minLength": 1 },
+              "count": { "type": "integer", "minimum": 0 },
+              "denominator": { "type": "integer", "minimum": 1 },
+              "percentage": { "type": "number", "minimum": 0, "maximum": 100 },
+              "metric_id": { "type": "string", "minLength": 1 },
+              "tension": { "type": "string", "minLength": 1 },
+              "segment_contrast": { "type": "string" },
+              "counter_note": { "type": "string", "minLength": 1 },
+              "evidence_ids": { "$ref": "#/$defs/stringList" },
+              "claim_ids": { "$ref": "#/$defs/stringList" }
+            }
+          }
+        },
+        "frequency_metric_ids": { "$ref": "#/$defs/stringList" }
+      }
+    }
+  }
+}

@@ -6,9 +6,9 @@
 
 ## Project Grounding
 
-- `evidence-index.json`：`source_id / dataset_id / locator / actor_identity / identity_status / evidence_role / text / context`。定位器必须稳定；`text` 使用规范化语料中的原文或可机械回查的节选，可用省略号或方括号省略非关键内容。因隐私需要脱敏时增加 `redaction_note`，但仍须保留足够连续原文供回查；不得用改写或总结替代证据文本。
-- `claim-ledger.json`：`claim_id / claim / support_ids / counter_ids / confidence / confidence_reason / boundary / status`。`confidence` 只允许 `高 / 中 / 低`；“中高”“较高”“高（限语料内）”等限定写入 `confidence_reason` 或 `boundary`，不另造等级。
-- `metrics-ledger.json`：报告出现的每个数字保存 `metric_id / label / numerator / denominator / filter / generation / report_tokens`。`report_tokens` 是 Markdown 和 HTML 中必须同时出现的简短数字字面，用于机械检查两种报告一致。互斥分类共用 `partition_id`，它们的分子合计必须等于分母；允许重叠时不得伪装成总体构成。
+- `evidence-index.json`：`evidence_id / handle / record_id / source_id / dataset_id / locator / actor_identity / identity_status / evidence_role / text / context`（契约见 `contracts/evidence-index.schema.json`）。定位器必须稳定；`text` 使用规范化语料中的原文或可机械回查的连续节选；因隐私脱敏时填 `redaction_note` 并保留足够连续原文供回查。
+- `claim-ledger.json`：`claim_id / claim / support_ids / counter_ids / counter_search_note / single_source_downgrade / confidence / confidence_reason / boundary / status`。`confidence` 只允许 `高 / 中 / 低`，限定语写入 `confidence_reason` 或 `boundary`。
+- `metrics-ledger.json`：支持 `kind: "ratio"`（`numerator / denominator` + 互斥 `partition_id`）与 `kind: "scalar"`（`value / unit / denominator_note`），以及 `filter / generation / report_tokens`。优先经 `quali.mjs corpus aggregate` 从 `coded-corpus.jsonl` 确定性生成。
 
 正式主张默认至少两条支持证据；若语料天然只有一个可用来源，必须降信并解释。计数不是引用数量，重复转载和同一对话链不能自动算独立验证。
 
@@ -27,18 +27,18 @@
 
 报告定稿前再做一次“比较级与排他性”扫描：`真正 / 最大 / 最重要 / 最有资格 / 唯一 / 已证明 / 最高优先` 都需要明确比较全集、可复算依据或外部验证；否则改为 `证据更充分 / 较突出之一 / 更值得试点 / 本批语料支持 / 优先试点`。这项是语义审阅，不能交给机械 Validator 代替。
 
-本阶段只建立账本，最终统一校验在 Stage 5 运行：
+本阶段只建立账本，最终统一校验在 Stage 5 编译后运行：
 
 ```text
-node scripts/validate_run.mjs RUN_DIRECTORY
+node scripts/quali.mjs check RUN_DIRECTORY
 ```
 
-Validator 只证明结构闭环、数字内部一致和报告机械契约，不证明语义正确。不得为当次项目另写替代校验器；如官方脚本失败，修正产物或回报 Skill 兼容性问题。语义审计失败的主张应降信、改写为假设或删除。
+校验器负责结构闭环、来源等级、独立说话者、显式反证、数字复算与双格式闭环，并自动登记 `verified_analysis` 交接层；语义是否成立仍由本阶段的人机审阅与方法专属 Gate 决定。语义审计失败的主张应降信、改写为假设或删除。
 
 ## 完成标准
 
 - 三本账本齐备：`evidence-index.json`、`claim-ledger.json`、`metrics-ledger.json`；
-- 每条支持与反证都能通过 `source_id / dataset_id / locator` 回到 `normalized-corpus.jsonl` 的原文，证据节选仍可在原文中顺序定位；
+- 每条支持与反证都能通过 `record_id / source_id / dataset_id / locator` 回到 `normalized-corpus.jsonl` 的原文，证据节选仍可在原文中顺序定位；
 - 强推断词与比较级都已改到证据能支撑的强度，或降级为待验证假设；
-- 方法身份没有越界；
-- 本阶段只建立账本 —— 统一机械校验留给 Stage 5 的 `validate_run.mjs`，本阶段不另写校验器。
+- 方法身份与实际证据强度一致；
+- 本阶段只建立账本 —— 统一机械门禁留给 Stage 5 的 `quali.mjs check`。

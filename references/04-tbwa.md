@@ -55,7 +55,7 @@ TBWA 不默认复制 Ogilvy 的聚类。先做去重、来源和品类对象检�
 
 ## 报告表达
 
-先用 `assets/report-template.md` 写完整 `report.md`，再使用 `assets/report-shell.html` 与 `assets/methods/tbwa.html` 生成 HTML。视觉采用黑黄强对照的“惯例拆除现场”：左侧 CONVENTION/STOP，右侧 VISION/START，中间展示被打破的规则和 Fine Line。
+将惯例、疲劳信号、愿景与 Fine Line 写入 `report-spec.json`（`method: "tbwa"`），运行 `node scripts/quali.mjs render <run-dir>` 一次编译同源 `report.md` 与单文件 `report.html`。视觉采用冷静克制的深墨与哑光赭石双栏张力桥：左侧 `STOP（品类惯例与疲劳）`，中央虚线折断轴与方向张力箭头，右侧 `START（愿景与颠覆动作）`，底部以虚线框锁定不可破的 `FINE LINE`。
 
 页面顺序：首要颠覆机会与行动 → 数据来源 → 品类规则墙 → 疲劳证据 → 机会卡 → 优先级 → 反证、来源与限制。
 
