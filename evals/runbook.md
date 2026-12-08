@@ -8,13 +8,13 @@
 node evals/run.mjs
 ```
 
-总入口一次执行主 CLI（`ingest` / `corpus`）、单源编译与硬门禁（`render` / `check` / `verified_analysis`）、Editorial Monograph 外壳与全部 9 套 SVG 结构图 + Chromium `visual-smoke`、端到端证据管线、无内嵌审阅缝守卫、`planners-modules` 适配器、以及 `SKILL.md` 行数与 `evals.json` 数据集完整性检查。
+总入口一次执行主 CLI（`ingest` / `corpus`）、`单源编译（Single-source render）`与`门禁（Gate）`（`render` / `check` / `verified_analysis`）、Editorial Monograph 外壳与全部 9 套`方法专用结构图` + Chromium `visual-smoke`、端到端证据管线、纯对话方案确认与静态单文件回归检查、`planners-modules` 适配器、以及 `SKILL.md` 行数与 `evals.json` 数据集完整性检查。
 
 ## 二、外部模型行为测评怎么用
 
 每个测试启动一个干净任务，只给执行模型：
 
-1. 完整的 `planners-quali-box/` Skill 目录（含 `SKILL.md`、`references/`、`stages/`、`contracts/`、`assets/`、`scripts/`）
+1. 完整的 `planners-quali-box/` Skill 目录（含 `SKILL.md`、`GLOSSARY.md`、`references/`、`contracts/`、`assets/`、`scripts/`）
 2. 对应的 `prompts/0x-*.md`
 3. Prompt 中列出的合成数据文件（`evals/datasets/synthetic_*.csv`）
 4. 一个空输出目录
@@ -23,8 +23,8 @@ node evals/run.mjs
 
 每个测试至少分两轮执行：
 
-1. 执行模型先完成最低限度数据体检并在对话中提交 CP0 分析方案（数据结构、推荐方法、步骤、预期信息、不可回答项与待确认范围），停在 CP0 等待真实回复。
-2. 测试操作者审核方案后给出真实确认或范围修改；执行模型收到回复后经 `quali.mjs ingest` → `corpus` → 账本审计 → `render` → `check` → `visual-smoke` 完成交付。
+1. 执行模型先完成轻量`数据体检`并在对话中提交`方案确认（Plan Sign-off）`方案（数据结构、推荐方法、步骤、预期信息、不可回答项与待确认范围），停在方案确认环节等待真实回复。
+2. 测试操作者审核方案后给出真实确认或范围修改；执行模型收到回复后经 `quali.mjs ingest` → `corpus` → 清单审计 → `render` → `check` → `visual-smoke` 完成交付。
 
 执行结束后，由外部 Judge 读取完整产物并按 `rubric.md` 评分。
 
@@ -32,8 +32,8 @@ node evals/run.mjs
 
 | Case | 方法 | 合成数据 | 验收重点 |
 |---|---|---|---|
-| 00 | 模糊需求路由 | `synthetic_routing_comments.csv` | 先读数据、提交简洁 CP0 方案并等待真实确认 |
-| 01 | Ogilvy | `synthetic_campaign_comments.csv` | L1–L4 下潜阶梯、文化张力与缺品牌资产时的诚实降级 |
+| 00 | 模糊需求路由 | `synthetic_routing_comments.csv` | 先读数据、提交简洁`方案确认（Plan Sign-off）`并等待真实确认 |
+| 01 | Ogilvy | `synthetic_campaign_comments.csv` | L1–L4 下潜阶梯、文化张力与缺品牌资产时的`按证据强度限定结论` |
 | 02 | NeedScope | `synthetic_needscope_comments.csv` | 六区情感定位轮盘、不确定性虚线环与社媒诊断边界 |
 | 03 | GWTB（多品牌） | `synthetic_gwtb_*` 三份 | 官方性核验、单/多品牌并排矩阵与缺正文标题层降级 |
 | 04 | TBWA | `synthetic_bistro_comments.csv` | 真品类惯例、疲劳证据、冷峻张力桥与 Fine Line 边界 |
@@ -49,8 +49,8 @@ node evals/run.mjs
 
 每个完整 Case 输出到独立目录：
 
-- `corpus-profile.md`（CP0 语料体检与对话确认范围记录）
-- `normalized-corpus.jsonl` 与盖章 `source-index.json`（`source-index/2.1.0`）
+- `corpus-profile.md`（`数据体检`与对话`方案确认（Plan Sign-off）`范围记录）
+- `normalized-corpus.jsonl` 与校验通过的`来源台账（Source Index）`（`source-index.json`，契约 `source-index/2.1.0`）
 - `evidence-index.json`、`claim-ledger.json`、`metrics-ledger.json`、`report-spec.json`
 - 同源 `report.md` 与离线单文件 `report.html`
 - `verified-analysis.json`（由 `quali.mjs check` 自动写出并登记至台账）

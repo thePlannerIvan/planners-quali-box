@@ -1,6 +1,6 @@
 # 辅助镜头与跨箱交接指引
 
-辅助镜头只回答一个局部问题，不拥有整份报告。一次最多使用两个；必须在 CP0 中说明为何需要、将改变哪部分分析及其边界。镜头不产生综合评分。
+辅助镜头只回答一个局部问题，不拥有整份报告。一次最多使用两个；须在`方案确认（Plan Sign-off）`中说明为何需要、将改变哪部分分析及其边界。镜头不产生综合评分。
 
 ## 隐喻与符号表达
 
@@ -30,7 +30,7 @@
 
 当任务需要把定性发现推进至统计建模、显著性检验、或品牌资产测量（如 Kantar MDS、BAV、Ipsos BVC）时，**绝不在定性箱内自造“品牌资产定性桥接评分”或 Salient 分数**；按标准跨箱接力协议直接交接给 `planners-quanti-box`：
 
-1. **交接载体**：交付保留全部 `record_id` 与校准编码列的 `coded-corpus.jsonl`，以及通过 `quali.mjs check` 校验并登记为 `audit_layer.mode: "verified_analysis"` 的 `verified-analysis.json`、`source-index.json` 与 `evidence-index.json`。
+1. **交接载体**：交付保留全部 `record_id` 与校准编码列的`编码语料（coded-corpus）`（`coded-corpus.jsonl`），以及通过 `quali.mjs check` `门禁（Gate）`校验并登记为`可继承的分析结果（verified_analysis）`（`audit_layer.mode: "verified_analysis"`）的 `verified-analysis.json`、`source-index.json` 与 `evidence-index.json`。
 2. **下游消费**：`planners-quanti-box` 直接读入 `coded-corpus.jsonl` 与原表数值列做统计分析，并在定量报告证据区通过 `evidence_id` 合法引用定性箱已验证原音，自动继承上游 `provenance` 上限与全部 `blind_spots[]`。
 
 ## 来源
