@@ -41,7 +41,7 @@
 
 ### 2. 轻量预处理
 
-GWTB 默认不用聚类。用 `node scripts/quali.mjs corpus profile` 查看各品牌与证据角色分布，再用 `corpus sample --strategy stratified --by group` 与 `corpus search --role ...` 回到原文检索并保留 `record_id`：
+GWTB 默认不用聚类。用 `node "<Q>/scripts/quali.mjs" corpus profile` 查看各品牌与证据角色分布，再用 `corpus sample --strategy stratified --by group` 与 `corpus search --role ...` 回到原文检索并保留 `record_id`：
 
 - 官方内容：行动动词、对象称谓、利益承诺、产品理由、固定表达；
 - 消费者内容：自称、使用场景、阻力、评价语言、替代选择；
@@ -87,8 +87,8 @@ BY  [品牌通过可验证的承诺或机制证明……]
 将结构化结论写入 `report-spec.json`（`method: "gwtb"`，通过 `method_visual.mode` 切换 `"single"` 四格策略板与 `"multi-brand"` 2–8 品牌并排矩阵），运行`单源编译（Single-source render）`与`门禁（Gate）`：
 
 ```bash
-node scripts/quali.mjs render <run-dir>
-node scripts/quali.mjs check <run-dir>
+node "<Q>/scripts/quali.mjs" render <run-dir>
+node "<Q>/scripts/quali.mjs" check <run-dir>
 ```
 
 - **单品牌主视觉**：2×2 四格策略板，GET / WHO / TO / BY 各自呈现主张、推理与干净短证据代号；官方、自发、商业合作通过证据角色标签校准，绝不拆成两套 GWTB。

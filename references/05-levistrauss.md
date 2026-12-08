@@ -8,7 +8,7 @@
 
 ## 数据处理
 
-先用 `node scripts/quali.mjs corpus profile` 完成去重与刷屏排查，再用 `corpus search --contrastive`、`--negation` 与 `corpus sample --strategy boundary` 定位转折与边界原音，不直接用机械聚类生成二元对立。
+先用 `node "<Q>/scripts/quali.mjs" corpus profile` 完成去重与刷屏排查，再用 `corpus search --contrastive`、`--negation` 与 `corpus sample --strategy boundary` 定位转折与边界原音，不直接用机械聚类生成二元对立。
 
 需要额外保留：否定/转折句、时间与地域比较、身份边界、价值冲突、反讽、异化与“原本—现在”叙述。每条原音带稳定 `record_id`。
 
@@ -52,7 +52,7 @@
 输出 2–3 个相互区分的趋势假设，每个包含：
 
 - 结构变化；
-- 已有端倪与 source_id；
+- 已有端倪与 `record_id`；
 - 触发条件；
 - 可观察的未来信号；
 - 反证与失效条件；
@@ -64,7 +64,7 @@
 
 ## 报告表达
 
-将二元对立、中介转换公式与可证伪趋势假设写入 `report-spec.json`（`method: "levi-strauss"`），运行 `node scripts/quali.mjs render <run-dir>` 一次编译同源 `report.md` 与单文件 `report.html`。视觉呈现结构主义转换拓扑图：水平二元对立轴、中央中介枢纽与公式铭牌、下方正交分叉的可证伪趋势假设树，不采用常规卡片仪表盘。
+将二元对立、中介转换公式与可证伪趋势假设写入 `report-spec.json`（`method: "levi-strauss"`），运行 `node "<Q>/scripts/quali.mjs" render <run-dir>` 一次编译同源 `report.md` 与单文件 `report.html`。视觉呈现结构主义转换拓扑图：水平二元对立轴、中央中介枢纽与公式铭牌、下方正交分叉的可证伪趋势假设树，不采用常规卡片仪表盘。
 
 页面顺序：主趋势判断、行动与监测信号 → 数据来源 → 主对立 → 证据地图 → 变量与转换 → 趋势假设 → 监测指标 → 反证、来源与限制。
 

@@ -36,7 +36,7 @@
 使用统一主 CLI 完成入库后，先运行体检识别数据分布、字长分位、分组失衡与刷屏模板：
 
 ```bash
-node scripts/quali.mjs corpus profile <normalized-corpus.jsonl> --out profile.json
+node "<Q>/scripts/quali.mjs" corpus profile <normalized-corpus.jsonl> --out profile.json
 ```
 
 识别并记录重复提交、机器人/模板刷屏与超高频单一发言者，防止重复刷屏扭曲主题权重。
@@ -46,9 +46,9 @@ node scripts/quali.mjs corpus profile <normalized-corpus.jsonl> --out profile.js
 按分组、极值、长尾与转折边界抽取 30–60 条异质样本（大语料按分层扩大）进行开放阅读：
 
 ```bash
-node scripts/quali.mjs corpus sample <normalized-corpus.jsonl> --strategy stratified --n 30 --seed 42 --out sample-strat.jsonl
-node scripts/quali.mjs corpus sample <normalized-corpus.jsonl> --strategy tail --n 15 --seed 42 --out sample-tail.jsonl
-node scripts/quali.mjs corpus sample <normalized-corpus.jsonl> --strategy boundary --n 15 --seed 42 --out sample-boundary.jsonl
+node "<Q>/scripts/quali.mjs" corpus sample <normalized-corpus.jsonl> --strategy stratified --n 30 --seed 42 --out sample-strat.jsonl
+node "<Q>/scripts/quali.mjs" corpus sample <normalized-corpus.jsonl> --strategy tail --n 15 --seed 42 --out sample-tail.jsonl
+node "<Q>/scripts/quali.mjs" corpus sample <normalized-corpus.jsonl> --strategy boundary --n 15 --seed 42 --out sample-boundary.jsonl
 ```
 
 基于异质样本起草**归纳编码本（Codebook）**，每个候选主题必须写明：
@@ -64,12 +64,12 @@ node scripts/quali.mjs corpus sample <normalized-corpus.jsonl> --strategy bounda
 
 ```bash
 # 单标签互斥分类（自动校验分类合计 === 分母）
-node scripts/quali.mjs corpus aggregate coded-corpus.jsonl \
+node "<Q>/scripts/quali.mjs" corpus aggregate coded-corpus.jsonl \
   --corpus normalized-corpus.jsonl --by code --cross group \
   --partition primary-theme --out metrics-ledger.json
 
 # 多标签分类（不传 --partition，防止伪造 100% 互斥构成）
-node scripts/quali.mjs corpus aggregate coded-corpus.jsonl \
+node "<Q>/scripts/quali.mjs" corpus aggregate coded-corpus.jsonl \
   --corpus normalized-corpus.jsonl --by codes --cross group \
   --out metrics-ledger.json
 ```
@@ -79,8 +79,8 @@ node scripts/quali.mjs corpus aggregate coded-corpus.jsonl \
 合格的主题不是「关键词归堆」，而必须呈现**主题内部的张力、条件差异与反证边界**。对每个核心主题定向检索转折与否定原音：
 
 ```bash
-node scripts/quali.mjs corpus search <normalized-corpus.jsonl> --query "<主题关键词>" --contrastive
-node scripts/quali.mjs corpus search <normalized-corpus.jsonl> --query "<主题关键词>" --negation
+node "<Q>/scripts/quali.mjs" corpus search <normalized-corpus.jsonl> --query "<主题关键词>" --contrastive
+node "<Q>/scripts/quali.mjs" corpus search <normalized-corpus.jsonl> --query "<主题关键词>" --negation
 ```
 
 每个主题须回答四问：
@@ -95,8 +95,8 @@ node scripts/quali.mjs corpus search <normalized-corpus.jsonl> --query "<主题�
 将结论、主题定义、张力、分群对比、反证与指标引用写入结构化 `report-spec.json`（`method: "inductive-thematic"`），经`单源编译（Single-source render）`与`门禁（Gate）`完成交付：
 
 ```bash
-node scripts/quali.mjs render <run-dir>
-node scripts/quali.mjs check <run-dir>
+node "<Q>/scripts/quali.mjs" render <run-dir>
+node "<Q>/scripts/quali.mjs" check <run-dir>
 ```
 
 ## 报告表达

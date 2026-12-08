@@ -6,7 +6,7 @@
 
 品牌当前被感知在哪个情感空间？官方表达与消费者体验是否一致？目标位置与当前位置之间的缺口是什么？
 
-仅有社媒文本时，报告名称必须使用“NeedScope-inspired 社媒证据诊断”或“基于 NeedScope 公开框架的定位诊断”，不得写成正式 NeedScope 测量报告。
+仅有社媒文本时，报告名称使用“NeedScope-inspired 社媒证据诊断”或“基于 NeedScope 公开框架的定位诊断”，以区别于 Kantar 正式测量报告。
 
 ## 正确的模型
 
@@ -26,7 +26,7 @@
 | Brown | Careful / Caring / Sensitive，谨慎、关怀、敏感 | Caregiver / Innocent |
 | Orange | Friendly / Approachable / Open，友好、亲近、开放 | Best Friend / Networker |
 
-十二原型是六个空间内的细分解释，不是另一套随意拼接的 Jung 十二原型清单。不能把 Innocent、Explorer、Magician 等通用原型平均排成雷达图后称为 NeedScope。
+十二原型是六个空间内的细分解释，始终隶属于上述连续二维圆周模型，与通用 Jung 十二原型雷达图严格区分。
 
 ## 证据角色
 
@@ -48,25 +48,25 @@
 
 ### 2. 对象相关性过滤
 
-排除只讨论渠道、交易、物流或无关人物且不能映射到品牌体验的文本。保留反讽、否定和矛盾材料。为每条保留稳定 `source_id`。
+排除只讨论渠道、交易、物流或无关人物且不能映射到品牌体验的文本。保留反讽、否定和矛盾材料。为每条保留稳定 `record_id`。
 
 ### 3. 分层抽样与开放编码
 
-按证据角色、品牌、平台、时间和互动层抽样。先写文本表达的需要、情绪、关系姿态和控制感，再映射到空间；不要先用颜色词搜答案。
+按证据角色、品牌、平台、时间和互动层抽样。先从完整原文提炼需要、情绪、关系姿态与控制感，再映射到情感空间。
 
 推荐编码字段：
 
 ```text
-source_id | evidence_role | verbatim | need_expression | affiliation_axis
+record_id | evidence_role | verbatim | need_expression | affiliation_axis
 | activation_axis | primary_space | secondary_space | polarity
 | irony_or_negation | coder_reason | confidence
 ```
 
 ### 4. 空间映射
 
-每条有效证据给出横纵轴方向和强度，再判断主空间、邻近空间。相邻色可以构成过渡；跨越对角线的双重落点必须有明确证据，不得为了“全面”平均分配。
+每条有效证据给出横纵轴方向和强度，再判断主空间与邻近空间。相邻色可构成过渡；跨越对角线的双重落点须有明确原文证据支撑。
 
-关键词、词频、表情和互动量只能协助检索与抽样，不能直接决定坐标。坐标来自完整语境中的情感需要和关系姿态。
+关键词、词频、表情与互动量用于协助检索与抽样，坐标始终依据完整语境中的情感需要和关系姿态判定。
 
 ### 5. 质量 Gate
 
@@ -87,7 +87,7 @@ source_id | evidence_role | verbatim | need_expression | affiliation_axis
 - 竞品位置（如有）；
 - 目标位置（只有 Brief 或明确策略证据时才画）。
 
-点的位置表示方向，半透明 halo 表示不确定性；点之间的箭头表示差距或迁移路径。不要制造无依据的精确百分数。若需要展示证据量，放在附录条形图，并明确它是编码样本分布而非品牌“得分”。
+点的位置表达相对方向，半透明 halo 表达不确定性，点之间的箭头表达差距或迁移路径；若需展示证据量，放在附录条形图并明确标注为编码样本分布而非品牌得分。
 
 ### 7. 战略解释
 
@@ -95,7 +95,7 @@ source_id | evidence_role | verbatim | need_expression | affiliation_axis
 
 ## 报告表达
 
-将定位点极坐标（`angle_deg`、`radius`、`uncertainty_radius`）与迁移差距写入 `report-spec.json`（`method: "needscope"`），运行 `node scripts/quali.mjs render <run-dir>` 一次编译同源 `report.md` 与单文件 `report.html`。主视觉为自动极坐标布点、六区低饱和哑光轮盘、不确定性虚线环与防碰撞编号图例（绝非雷达图）；社媒诊断仅表达相对区域与不确定性，不制造正式常模般的测量精度。
+将定位点极坐标（`angle_deg`、`radius`、`uncertainty_radius`）与迁移差距写入 `report-spec.json`（`method: "needscope"`），运行 `node "<Q>/scripts/quali.mjs" render <run-dir>` 一次编译同源 `report.md` 与单文件 `report.html`。主视觉采用自动极坐标布点、六区低饱和哑光轮盘、不确定性虚线环与防碰撞编号图例，诚实呈现社媒诊断的相对区域与不确定性（区别于雷达图、六条独立进度条或正式常模测量）。
 
 推荐页面顺序：
 
@@ -106,8 +106,6 @@ source_id | evidence_role | verbatim | need_expression | affiliation_axis
 5. 各落点证据与反证；
 6. 差距与迁移路径；
 7. 来源、编码和限制。
-
-禁止把雷达图、六条独立进度条或通用十二原型轮盘当作主模型。
 
 ## 置信度
 

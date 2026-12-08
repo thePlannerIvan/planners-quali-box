@@ -23,9 +23,9 @@
 
 使用统一原生语料工具箱（零重型 ML 依赖，全程锁定 `record_id`）：
 
-1. 运行 `node scripts/quali.mjs corpus profile <normalized-corpus.jsonl>` 识别精确重复、刷屏模板、说话者集中度与分布结构；
-2. 运行 `node scripts/quali.mjs corpus sample` 组合 `stratified`、`extremes`、`tail` 与 `boundary` 生成可复现校准与深读样本，再以语义编码产出 `coded-corpus.jsonl`；
-3. 运行 `node scripts/quali.mjs corpus aggregate` 确定性汇总主题分布并写入 `metrics-ledger.json`。
+1. 运行 `node "<Q>/scripts/quali.mjs" corpus profile <normalized-corpus.jsonl>` 识别精确重复、刷屏模板、说话者集中度与分布结构；
+2. 运行 `node "<Q>/scripts/quali.mjs" corpus sample` 组合 `stratified`、`extremes`、`tail` 与 `boundary` 生成可复现校准与深读样本，再以语义编码产出 `coded-corpus.jsonl`；
+3. 运行 `node "<Q>/scripts/quali.mjs" corpus aggregate` 确定性汇总主题分布并写入 `metrics-ledger.json`。
 
 抽样与编码参数（策略、随机种子、分层字段、排除的刷屏簇）须如实记入方法附录；主题数由材料决定，不设固定配额。
 
@@ -37,7 +37,7 @@
 
 ### 2. 深化阅读
 
-用 `node scripts/quali.mjs corpus search <normalized-corpus.jsonl>` 按关键词、正则、`--contrastive`（转折张力）和 `--negation`（否定质疑）回查原文并保留 `record_id`。每个主题回答：
+用 `node "<Q>/scripts/quali.mjs" corpus search <normalized-corpus.jsonl>` 按关键词、正则、`--contrastive`（转折张力）和 `--negation`（否定质疑）回查原文并保留 `record_id`。每个主题回答：
 
 - 触发情境是什么；
 - 人们明说的感受与隐含需要分别是什么；
@@ -58,11 +58,11 @@
 
 ### 6. 审阅
 
-逐条检查事实/推断、原音 source_id、反证、置信度和重复证据。互动量只是信号强度之一，不能当总体代表性。
+逐条检查事实/推断、原音 `record_id`、反证、置信度和重复证据。互动量只是信号强度之一，不能当总体代表性。
 
 ## 报告表达
 
-将结论与 L1–L4 下潜结构写入 `report-spec.json`（`method: "ogilvy"`），运行 `node scripts/quali.mjs render <run-dir>` 经`单源编译（Single-source render）`一次生成同源 `report.md` 与单文件 `report.html`。视觉采用 Editorial Monograph 纸墨编辑型纵深阶梯（L1→L4 哑光赭红渐变色阶，缺证时显式呈现虚线截止线以`按证据强度限定结论`）配文化张力桥，不使用通用仪表盘。
+将结论与 L1–L4 下潜结构写入 `report-spec.json`（`method: "ogilvy"`），运行 `node "<Q>/scripts/quali.mjs" render <run-dir>` 经`单源编译（Single-source render）`一次生成同源 `report.md` 与单文件 `report.html`。视觉采用 Editorial Monograph 纸墨编辑型纵深阶梯（L1→L4 哑光赭红渐变色阶，缺证时显式呈现虚线截止线以`按证据强度限定结论`）配文化张力桥，不使用通用仪表盘。
 
 页面顺序：一句话文化判断与行动建议 → 数据来源 → L1–L4 下潜地图 → L1/L2 洞察篇章 → L3 张力桥 → 条件性 L4 → 证据、方法与限制。
 

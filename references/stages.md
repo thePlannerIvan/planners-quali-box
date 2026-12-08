@@ -1,6 +1,6 @@
 # 定性分析分阶段执行指南
 
-本文档整合从`数据体检`与`方案确认（Plan Sign-off）`到`单源编译（Single-source render）`、交付与复盘的完整阶段细则；CLI 子命令细节与配置约定另见 [references/06-script-routing.md](06-script-routing.md)。
+本文档整合从`数据体检`与`方案确认（Plan Sign-off）`到`单源编译（Single-source render）`、交付与复盘的完整阶段细则；命令中 `<Q>` 为本 Skill 根目录，CLI 子命令细节与配置约定另见 [references/06-script-routing.md](06-script-routing.md)。
 
 ---
 
@@ -45,7 +45,7 @@
 ### 阶段 1：研究设计与入库规范化
 
 1. **明确问题与分层**：定义主问题、辅问题、核心概念、排除范围、预期决策，以及覆盖品牌、角色、时间、互动层级与少数信号的抽样分层。
-2. **运行入库建台账**：编写最小 `corpus-config.json`（见 [references/06-script-routing.md](06-script-routing.md)），执行 `node scripts/quali.mjs ingest corpus-config.json WORK_DIR`，生成带稳定 `record_id`（与文件级 `source_id` 分离）的 `normalized-corpus.jsonl` 及经 `planners-fact-check` 校验的`来源台账（Source Index）`（`source-index.json`，契约 `source-index/2.1.0`）。
+2. **运行入库建台账**：编写最小 `corpus-config.json`（见 [references/06-script-routing.md](06-script-routing.md)），执行 `node "<Q>/scripts/quali.mjs" ingest corpus-config.json WORK_DIR`，生成带稳定 `record_id`（与文件级 `source_id` 分离）的 `normalized-corpus.jsonl` 及经 `planners-fact-check` 校验的`来源台账（Source Index）`（`source-index.json`，契约 `source-index/2.1.0`）。
 3. **登记盲区与处理可读介质**：覆盖状态非 `full` 的来源在 `blind_spots` 中逐条说明缺口区间、原因与潜在影响；遇到 PDF / 扫描件 / 旧版 Office 等二进制格式时先安装并尝试抽取工具（如 `pypdf`、`poppler`），把所用工具写入 `audit_layer.method`，确认无法抽取后再登记盲区并说明已尝试手段。
 4. **锁定证据职责与独立性**：为每条可引用材料分别标注 `actor_identity`、`identity_status` 与明确分配的 `evidence_role`；界定支持、反驳、限制条件及假设降级规则。正式主张默认由至少两条不同发声主体或独立语境的证据共同支撑（同一帖重复评论、转载、模板话术与同一传播链归为单源）。
 5. **前置按证据强度限定结论**：材料条件未达方法完整准入标准时，在设计期即锁定降级诊断层级与名称；线上场域按 [references/12-netnographic-conduct.md](12-netnographic-conduct.md) 登记场域、算法选择、伦理与匿名边界。任务/价值链区分个体链与聚合假设；品牌关系用 `corpus group --by actor` 保留事件时间线；品牌社群用 `corpus group --by thread` 保留成员回复链。
@@ -106,9 +106,9 @@
 ### 阶段 5：编译、门禁与视觉自检
 
 1. **组装纯结构化 `report-spec.json`**：遵循 `contracts/report-spec.schema.json`，先写结论摘要（1 句短回答、3–5 条单句结论、1–3 条单句建议、整体置信度、一行决策边界与一句话确认范围），再填数据来源、对应主方法的 `method_visual` 字段、`claim_refs`、`metric_refs` 与附录。全字段保持纯文本结构，遵循`正文可读性规范`（正文仅用 `[E01]`、`[E02]` 等干净短代号）。
-2. **执行`单源编译（Single-source render）`**：运行 `node scripts/quali.mjs render <run-dir>`，一次生成内容 100% 一致的 `report.md` 与离线单文件 `report.html`（含对应主方法的`方法专用结构图`、`<meta name="artifact-version">` 与标准署名水印，技术定位符自动收入折叠附录）。
-3. **通过`门禁（Gate）`并登记交接**：运行 `node scripts/quali.mjs check <run-dir>`，一次性校验来源台账、非 `summary` 支撑、逐字回溯、独立来源、反证、指标复算、双向整词数字扫描与双格式闭环；退出码 `0` 时自动写出 `verified-analysis.json` 并登记至 `source-index.json` 的`可继承的分析结果（verified_analysis）`。如有报错，修正源清单或 `report-spec.json` 后重跑 `render` → `check`。
-4. **单次无头 Chromium 视觉自检**：运行 `node scripts/quali.mjs visual-smoke <run-dir>/report.html <run-dir>/visual-smoke`，校验 1440×900 首屏（见一句核心答案与至少三条短结论）、方法主图清晰无重叠、390px 移动端与打印 PDF 清洁及零控制台错误；查看截图做一次目检，发现异常即修正源数据再复核。
+2. **执行`单源编译（Single-source render）`**：运行 `node "<Q>/scripts/quali.mjs" render <run-dir>`，一次生成内容 100% 一致的 `report.md` 与离线单文件 `report.html`（含对应主方法的`方法专用结构图`、`<meta name="artifact-version">` 与标准署名水印，技术定位符自动收入折叠附录）。
+3. **通过`门禁（Gate）`并登记交接**：运行 `node "<Q>/scripts/quali.mjs" check <run-dir>`，一次性校验来源台账、非 `summary` 支撑、逐字回溯、独立来源、反证、指标复算、双向整词数字扫描与双格式闭环；退出码 `0` 时自动写出 `verified-analysis.json` 并登记至 `source-index.json` 的`可继承的分析结果（verified_analysis）`。如有报错，修正源清单或 `report-spec.json` 后重跑 `render` → `check`。
+4. **单次无头 Chromium 视觉自检**：运行 `node "<Q>/scripts/quali.mjs" visual-smoke <run-dir>/report.html <run-dir>/visual-smoke`，校验 1440×900 首屏（见一句核心答案与至少三条短结论）、方法主图清晰无重叠、390px 移动端与打印 PDF 清洁及零控制台错误；查看截图做一次目检，发现异常即修正源数据再复核。
 5. **打开交付与交付后`网页批注（Artifact Annotation）`返修**：全部检查通过后在本地浏览器直接打开 `report.html`。若用户交付后按需通过外部 `planners-review-core`（`open-artifact`）提交网页批注修改，回写 `report-spec.json`（或上游清单）后重新运行 `render` → `check` → `visual-smoke`，保持 Markdown 与 HTML 永久同源。
 
 ### 阶段 6：交付边界与学习沉淀

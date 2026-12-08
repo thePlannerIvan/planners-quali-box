@@ -2,7 +2,7 @@
 
 ## 一、单源编译（Single-source render）
 
-所有定性报告由结构化 `report-spec.json` + `evidence-index.json` + `claim-ledger.json` + `metrics-ledger.json` 经 `node scripts/quali.mjs render <run-dir>` 一次同步编译出内容 100% 一致的 `report.md` 与离线单文件 `report.html`。所有字段保持纯结构化文本，统一由编译器渲染 HTML。
+所有定性报告由结构化 `report-spec.json` + `evidence-index.json` + `claim-ledger.json` + `metrics-ledger.json` 经 `node "<Q>/scripts/quali.mjs" render <run-dir>` 一次同步编译出内容 100% 一致的 `report.md` 与离线单文件 `report.html`。所有字段保持纯结构化文本，统一由编译器渲染 HTML。
 
 ## 二、四组视觉领词（Style Leading Words）
 
@@ -33,4 +33,4 @@
 - 左侧深墨目录导航采用纯内存切换（桌面 `>= 1180px` 默认展开，移动端 `< 860px` 默认收起，零浏览器存储调用以保证不透明沙箱安全）。
 - 头部内置确定性内容摘要锚点 `<meta name="artifact-version" content="...">`，兼容交付后可选 `open-artifact` `网页批注（Artifact Annotation）`；若经网页批注返修，回写 `report-spec.json`（或上游清单）再重跑 `quali.mjs render`。
 - 全库统一署名水印（`阿祖不看 TVC · demyth.info`）由 `scripts/lib/report-assembly.mjs` 自动注入，屏幕端低干扰、打印端保留且自动隐藏导航与防止卡片拆页。
-- 运行 `node scripts/quali.mjs visual-smoke report.html <out-dir>` 在单次无头 Chromium 会话中完成桌面 1440×900 首屏、方法主图、移动 390px 与打印 PDF 自检。
+- 运行 `node "<Q>/scripts/quali.mjs" visual-smoke report.html <out-dir>` 在单次无头 Chromium 会话中完成桌面 1440×900 首屏、方法主图、移动 390px 与打印 PDF 自检。
