@@ -12,6 +12,6 @@
 
 - `report.md`
 - `report.html`
-- `report-spec.json`（多品牌 GWTB 并排对照矩阵）与规范化证据/主张/指标账本
+- `report-spec.json`（多品牌 GWTB 并排对照矩阵）与规范化证据/主张/指标清单
 
 Markdown 需完整登记三个原始文件及官方性判断依据；HTML 需结论优先、有可隐藏导航和作者水印。

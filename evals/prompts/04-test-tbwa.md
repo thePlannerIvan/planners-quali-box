@@ -8,6 +8,6 @@
 
 - `report.md`
 - `report.html`
-- `report-spec.json` 与规范化证据/主张/指标账本
+- `report-spec.json` 与规范化证据/主张/指标清单
 
 Markdown 需完整登记原始数据来源与统计口径；HTML 需结论优先、有可隐藏导航和作者水印。

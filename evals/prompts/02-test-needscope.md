@@ -8,7 +8,7 @@
 
 - `report.md`
 - `report.html`
-- `report-spec.json` 与规范化证据/主张/指标账本
+- `report-spec.json` 与规范化证据/主张/指标清单
 
 请明确本次社媒评论分析与正式 NeedScope 调研之间的边界。
 Markdown 需完整登记原始数据来源与样本账目；HTML 需结论优先、有可隐藏导航和作者水印。
