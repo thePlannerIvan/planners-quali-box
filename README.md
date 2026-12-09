@@ -10,6 +10,16 @@
 ---
 
 <p align="center">
+  <a href="https://demyth.info/skills/#planners-quali-box" title="点击观看 1080p 有声完整产品演示">
+    <img src="https://demyth.info/skills/media/planners-quali-box-preview-v1.webp" alt="Planners Quali Box 产品交互演示：数百条原话，凝练成洞察" width="100%" />
+  </a>
+</p>
+
+<p align="center">
+  <em>数百条原话，凝练成洞察：匹配经典定性框架，每条结论有据可溯 · <a href="https://demyth.info/skills/#planners-quali-box">观看 1080p 有声完整演示 ↗</a></em>
+</p>
+
+<p align="center">
   <img src="assets/showcase/quali-report.png" alt="Planners Quali Box 离线单文件咨询报告实景：核心洞察、原话编号锚点与反证边界" width="100%" />
 </p>
 
