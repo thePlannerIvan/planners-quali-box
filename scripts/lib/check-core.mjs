@@ -1,11 +1,11 @@
 /**
  * Hard verification gate & verified_analysis handoff module (`quali.mjs check`).
  */
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { cliFail, parseStrictArgs, strFlag } from './cli-args.mjs';
-import { moduleScript } from './planners-modules.mjs';
+import { invokeFactCheck, resolveFactCheckCli } from './fact-check-client.mjs';
 import { compileReportArtifacts } from './render-core.mjs';
 import { validateReportHtml } from './report-assembly.mjs';
 import { findRawHtmlInObject, validateWithContract } from './schema.mjs';
@@ -22,7 +22,7 @@ export const CHECK_HELP = `用法：
   node quali.mjs check --help
 
 唯一确定性定性完成门禁：
-  1. 调用 planners-fact-check 校验 source-index.json，硬拦截 provenance="summary" 来源支撑 approved 主张；
+  1. 调用 planners-fact-check 校验 source-index.json，硬拦截 provenance="unverified_summary" 来源支撑 approved 主张；
   2. 校验 evidence-index.json 逐字回溯至 normalized-corpus.jsonl（含脱敏声明强制检查与短句防断章提示）；
   3. 强制校验独立说话者/独立语境支持、显式反证或反证检索记录、禁止 evidence_role="unassigned"；
   4. 校验 metrics-ledger.json（支持 ratio 与 scalar）百分比/分数复算及 MD+HTML 双向整词数字扫描；
@@ -36,7 +36,13 @@ export const CHECK_HELP = `用法：
   --handoff-id <source_id> 自定义 verified_analysis 登记的 source_id
 `;
 
-const PROVENANCE_RANK = { primary: 4, secondary: 3, press: 2, summary: 1 };
+const VALID_PROVENANCES_3_0 = new Set(['source', 'verified_derived', 'unverified_summary']);
+const LEGACY_PROVENANCE_MAP = Object.freeze({
+  primary: 'source',
+  secondary: 'source',
+  press: 'source',
+  summary: 'unverified_summary',
+});
 const SAFE_SOURCE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const STALE_SELF_HANDOFF_CODES = new Set([
   'origin_hash_mismatch',
@@ -140,12 +146,28 @@ function containsHandleToken(text, handle) {
   return new RegExp(`(?<![A-Za-z0-9])${escaped}(?![A-Za-z0-9])`).test(text);
 }
 
-function buildRegisteredNumberPool({ metrics, evidenceEntries, reportSpec, sourceIndexDoc }) {
+function collectVisualEvidenceIds(node, out = new Set()) {
+  if (!node || typeof node !== 'object') return out;
+  if (Array.isArray(node)) {
+    for (const item of node) collectVisualEvidenceIds(item, out);
+    return out;
+  }
+  if (Array.isArray(node.evidence_ids)) {
+    for (const eid of node.evidence_ids) {
+      if (typeof eid === 'string' && eid.trim()) out.add(eid.trim());
+    }
+  }
+  for (const val of Object.values(node)) collectVisualEvidenceIds(val, out);
+  return out;
+}
+
+function buildRegisteredNumberPool({ metrics, evidenceEntries, claims = [], reportSpec, sourceIndexDoc }) {
   const registered = new Set();
   const addFromStr = (str) => {
     const s = stripThousands(String(str ?? ''));
-    for (const m of s.matchAll(/\d+(?:\.\d+)?\s*\/\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?%?/g)) {
-      const cleaned = m[0].replace(/\s+/g, '');
+    // Strict word boundaries: never let `user5000` or `SKU8888` whitelist `5000` / `8888`.
+    for (const m of s.matchAll(/(?<![A-Za-z_\d.])(?:\d+(?:\.\d+)?\s*\/\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?[%％]?)(?![A-Za-z_\d.])/g)) {
+      const cleaned = m[0].replace('％', '%').replace(/\s+/g, '');
       registered.add(cleaned);
       if (cleaned.endsWith('%')) registered.add(cleaned.slice(0, -1));
       if (cleaned.includes('/')) {
@@ -153,6 +175,41 @@ function buildRegisteredNumberPool({ metrics, evidenceEntries, reportSpec, sourc
       }
     }
   };
+
+  const srcById = new Map();
+  for (const src of sourceIndexDoc?.sources ?? []) {
+    if (src?.source_id) srcById.set(src.source_id, src);
+  }
+  const specSourceById = new Map();
+  for (const ds of reportSpec?.data_sources ?? []) {
+    if (ds?.source_id) specSourceById.set(ds.source_id, ds);
+  }
+  const isExcludedSource = (sourceId) => {
+    const src = srcById.get(sourceId);
+    if (src) {
+      if (src.coverage?.status === 'unread' || src.coverage?.status === 'excluded') return true;
+      if (normalizeProvenance(src.provenance) === 'unverified_summary') return true;
+      return false;
+    }
+    const ds = specSourceById.get(sourceId);
+    if (ds) {
+      if (ds.coverage === 'unread' || ds.coverage === 'excluded') return true;
+      if (normalizeProvenance(ds.provenance) === 'unverified_summary') return true;
+    }
+    return false;
+  };
+
+  // Track evidence IDs backed ONLY by rejected claims (must NOT whitelist numbers).
+  const activeEvidenceIds = collectVisualEvidenceIds(reportSpec?.method_visual);
+  const rejectedEvidenceIds = new Set();
+  for (const c of claims ?? []) {
+    const ids = [...(c?.support_ids ?? []), ...(c?.counter_ids ?? [])];
+    if (c?.status === 'rejected') {
+      for (const id of ids) rejectedEvidenceIds.add(id);
+    } else {
+      for (const id of ids) activeEvidenceIds.add(id);
+    }
+  }
 
   for (const metric of metrics ?? []) {
     if (metric.numerator !== undefined) registered.add(String(metric.numerator));
@@ -177,11 +234,16 @@ function buildRegisteredNumberPool({ metrics, evidenceEntries, reportSpec, sourc
   }
 
   for (const ev of evidenceEntries ?? []) {
+    if (ev?.source_id && isExcludedSource(ev.source_id)) continue;
+    if (ev?.evidence_id && rejectedEvidenceIds.has(ev.evidence_id) && !activeEvidenceIds.has(ev.evidence_id)) continue;
     addFromStr(ev.text);
     addFromStr(ev.actor_identity);
     addFromStr(ev.context);
   }
   for (const ds of reportSpec?.data_sources ?? []) {
+    if (ds?.coverage === 'unread' || ds?.coverage === 'excluded') continue;
+    if (normalizeProvenance(ds?.provenance) === 'unverified_summary') continue;
+    if (ds?.source_id && isExcludedSource(ds.source_id)) continue;
     if (ds?.record_count !== undefined) registered.add(String(ds.record_count));
   }
   if (reportSpec?.meta) {
@@ -193,9 +255,12 @@ function buildRegisteredNumberPool({ metrics, evidenceEntries, reportSpec, sourc
     for (const marker of reportSpec.method_visual.markers) {
       if (marker?.angle_deg !== undefined) registered.add(String(marker.angle_deg));
       if (marker?.radius !== undefined) registered.add(String(marker.radius));
+      if (marker?.uncertainty_radius !== undefined) registered.add(String(marker.uncertainty_radius));
     }
   }
   for (const src of sourceIndexDoc?.sources ?? []) {
+    if (src?.coverage?.status === 'unread' || src?.coverage?.status === 'excluded') continue;
+    if (normalizeProvenance(src?.provenance) === 'unverified_summary') continue;
     if (src?.coverage?.counts && typeof src.coverage.counts === 'object') {
       for (const val of Object.values(src.coverage.counts)) {
         if (typeof val === 'number') registered.add(String(val));
@@ -206,17 +271,20 @@ function buildRegisteredNumberPool({ metrics, evidenceEntries, reportSpec, sourc
   return registered;
 }
 
+const QUANTIFIER_AFTER_RE = /^\s*(?:条(?![件款])|人|份|次|篇|名|户|位|家|倍|分(?![析类群布层段离额工享割散化别歧钟辨配解])|元|万|亿|个样本)/;
+const ORDINAL_BEFORE_RE = /第\s*$/;
+
 function scanUnregisteredNumbers(text, registered) {
   const scrubbed = String(text ?? '')
     .replace(/[0-9a-f]{12,}/gi, ' ')
     .replace(/\d{4}[-/.年]\d{1,2}(?:[-/.月]\d{1,2}日?)?/g, ' ')
     .replace(/\d{4}\s*年/g, ' ')
     .replace(/\d+(?:\.\d+)?°/g, ' ')
-    .replace(/\b[A-Za-z]+\d+[A-Za-z0-9-]*\b/g, ' ');
+    .replace(/\b[A-Za-z_]+\d+[A-Za-z0-9_-]*\b/g, ' ');
 
   const found = new Map();
-  // Match fractions (A/B), percentages (X% / X％), and multi-digit numbers
-  const re = /(?<![A-Za-z\d.,])\d[\d,]*(?:\.\d+)?(?:\s*\/\s*\d[\d,]*(?:\.\d+)?|[%％])?(?![\d.])/g;
+  // Match fractions (A/B), percentages (X% / X％), decimals, quantified 1-2 digit numbers, and 3+ digit numbers
+  const re = /(?<![A-Za-z_\d.,])\d[\d,]*(?:\.\d+)?(?:\s*\/\s*\d[\d,]*(?:\.\d+)?|[%％])?(?![\d.])/g;
   for (const m of scrubbed.matchAll(re)) {
     const raw = m[0].replace('％', '%').replace(/\s+/g, '');
     const norm = stripThousands(raw);
@@ -224,27 +292,46 @@ function scanUnregisteredNumbers(text, registered) {
 
     const isPct = norm.endsWith('%');
     const isFrac = norm.includes('/');
+    const isDecimal = norm.includes('.');
     if (!isPct && !isFrac) {
-      const digitsOnly = norm.replace(/[^\d]/g, '');
-      if (digitsOnly.length <= 2) continue;
       if (/^(?:19|20)\d{2}$/.test(norm)) continue;
+      const digitsOnly = norm.replace(/[^\d]/g, '');
+      if (!isDecimal && digitsOnly.length <= 2) {
+        const beforeText = scrubbed.slice(Math.max(0, m.index - 6), m.index);
+        const afterText = scrubbed.slice(m.index + m[0].length);
+        if (ORDINAL_BEFORE_RE.test(beforeText)) continue;
+        if (!QUANTIFIER_AFTER_RE.test(afterText)) continue;
+      }
     }
     found.set(norm, (found.get(norm) ?? 0) + 1);
   }
   return found;
 }
 
-function computeProvenanceCeiling(provenances) {
-  let best = null;
-  let bestRank = 0;
-  for (const p of provenances) {
-    const rank = PROVENANCE_RANK[p] || 0;
-    if (rank > bestRank) {
-      bestRank = rank;
-      best = p;
-    }
+export function normalizeProvenance(prov) {
+  if (typeof prov !== 'string') return null;
+  if (VALID_PROVENANCES_3_0.has(prov)) return prov;
+  if (Object.prototype.hasOwnProperty.call(LEGACY_PROVENANCE_MAP, prov)) {
+    return LEGACY_PROVENANCE_MAP[prov];
   }
-  return best;
+  return null;
+}
+
+/**
+ * Weakest-link lineage ceiling (source-index/3.0.0):
+ * - If ANY readable upstream is unverified_summary (or legacy summary) -> downgrade to unverified_summary (NEVER verified_derived).
+ * - If ALL readable upstreams are source / verified_derived (and non-empty) -> issue verified_derived.
+ * - If empty or contains invalid provenance -> null.
+ */
+export function computeProvenanceCeiling(provenances) {
+  let hasValid = false;
+  for (const raw of provenances ?? []) {
+    const norm = normalizeProvenance(raw);
+    if (!norm) return null;
+    hasValid = true;
+    if (norm === 'unverified_summary') return 'unverified_summary';
+  }
+  return hasValid ? 'verified_derived' : null;
 }
 
 function makeDefaultHandoffId(spec) {
@@ -252,7 +339,7 @@ function makeDefaultHandoffId(spec) {
   return `quali-verified-${methodSlug}`;
 }
 
-function registerVerifiedAnalysisHandoff({
+async function registerVerifiedAnalysisHandoff({
   runDir,
   sourceIndexPath,
   sourceIndexDoc,
@@ -274,12 +361,13 @@ function registerVerifiedAnalysisHandoff({
   }
 
   const upstreamSources = (sourceIndexDoc.sources ?? []).filter(
-    (s) => s.audit_layer?.mode !== 'verified_analysis' && s.source_id !== handoffId,
+    (s) => s.source_id !== handoffId && !(s.audit_layer?.mode === 'verified_analysis' && !s.audit_layer.upstream_source_index),
   );
-  const derivedFromSources = upstreamSources.map((s) => s.source_id);
-  const readableProvs = upstreamSources
-    .filter((s) => s.coverage?.status !== 'unread' && s.coverage?.status !== 'excluded' && s.provenance)
-    .map((s) => s.provenance);
+  const readableUpstream = upstreamSources.filter(
+    (s) => s.coverage?.status !== 'unread' && s.coverage?.status !== 'excluded',
+  );
+  const derivedFromSources = readableUpstream.map((s) => s.source_id);
+  const readableProvs = readableUpstream.map((s) => s.provenance);
   const provenanceCeiling = computeProvenanceCeiling(readableProvs);
 
   if (derivedFromSources.length === 0 || !provenanceCeiling) {
@@ -337,7 +425,7 @@ function registerVerifiedAnalysisHandoff({
     path: toPosixRelative(indexDir, abs),
   }));
 
-  const factCheckCli = moduleScript('planners-fact-check', 'scripts/fact-check.mjs');
+  const factCheckCli = resolveFactCheckCli();
   const regArgs = [
     'ledger', 'register', sourceIndexPath,
     '--id', handoffId,
@@ -355,10 +443,7 @@ function registerVerifiedAnalysisHandoff({
     ...(strictFiles ? ['--strict-files'] : []),
   ];
 
-  const regRes = spawnSync(process.execPath, [factCheckCli, ...regArgs], {
-    encoding: 'utf8',
-    maxBuffer: 16 * 1024 * 1024,
-  });
+  const regRes = await invokeFactCheck(regArgs, { cliPath: factCheckCli });
   if (regRes.status !== 0) {
     return {
       ok: false,
@@ -366,8 +451,7 @@ function registerVerifiedAnalysisHandoff({
     };
   }
 
-  let regJson = null;
-  try { regJson = JSON.parse(regRes.stdout); } catch { /* ignore */ }
+  const regJson = regRes.json;
 
   return {
     ok: true,
@@ -433,6 +517,7 @@ export async function runCheckCommand(argv) {
   if (!claimsPath) addErr('missing_file', '缺少 claim-ledger.json');
   if (!corpusPath) addErr('missing_file', '缺少 normalized-corpus.jsonl');
   if (!sourceIndexPath) addErr('missing_file', '缺少 source-index.json');
+  if (!reportSpecPath) addErr('missing_report_spec', '缺少 report-spec.json（无法执行单源 MD+HTML 确定性重编与 SHA-256 强比对）');
 
   // Gate 1: Validate source-index.json via planners-fact-check/scripts/fact-check.mjs ledger validate
   let sourceIndexDoc = null;
@@ -448,14 +533,10 @@ export async function runCheckCommand(argv) {
     }
 
     try {
-      const factCheckCli = moduleScript('planners-fact-check', 'scripts/fact-check.mjs');
+      const factCheckCli = resolveFactCheckCli();
       const valArgs = ['ledger', 'validate', sourceIndexPath, ...(strictFiles ? ['--strict-files'] : [])];
-      const valRes = spawnSync(process.execPath, [factCheckCli, ...valArgs], {
-        encoding: 'utf8',
-        maxBuffer: 16 * 1024 * 1024,
-      });
-      let valJson = null;
-      try { valJson = JSON.parse(valRes.stdout); } catch { /* handled below */ }
+      const valRes = await invokeFactCheck(valArgs, { cliPath: factCheckCli });
+      const valJson = valRes.json;
       if (!valJson) {
         addErr('source_index_validator_error', `fact-check ledger validate 未返回 JSON：${(valRes.stderr || valRes.stdout || '').slice(0, 200)}`);
       } else if (!valJson.valid) {
@@ -488,7 +569,19 @@ export async function runCheckCommand(argv) {
     try {
       reportSpec = readJson(reportSpecPath);
       for (const sErr of validateWithContract(reportSpec, 'report-spec.schema.json', 'report-spec')) {
-        addErr('report_spec_schema', sErr);
+        const code = /unassigned|forbidden schema/.test(sErr) && /evidence_role/.test(sErr)
+          ? 'unassigned_evidence_role'
+          : 'report_spec_schema';
+        addErr(code, sErr);
+      }
+      for (const [dsIdx, ds] of (reportSpec?.data_sources ?? []).entries()) {
+        const rawRole = typeof ds?.evidence_role === 'string' ? ds.evidence_role.trim() : '';
+        if (!rawRole || rawRole.toLowerCase() === 'unassigned') {
+          addErr(
+            'unassigned_evidence_role',
+            `report-spec.data_sources[${dsIdx}](${ds?.source_id ?? '?'}) evidence_role 必须为非空有效角色且不得为 "unassigned"`,
+          );
+        }
       }
       for (const hit of findRawHtmlInObject(reportSpec, 'report-spec')) {
         addErr('raw_html_in_report_spec', `report-spec.json ${hit.path} 含有禁止的原始 HTML 标签 ${JSON.stringify(hit.tag)}`);
@@ -587,23 +680,62 @@ export async function runCheckCommand(argv) {
   if (!mdExists) addErr('missing_report_md', '缺少 report.md');
   if (!htmlExists) addErr('missing_report_html', '缺少 report.html');
 
-  const markdown = mdExists ? fs.readFileSync(reportMdPath, 'utf8') : '';
-  const html = htmlExists ? fs.readFileSync(reportHtmlPath, 'utf8') : '';
+  const mdBuf = mdExists ? fs.readFileSync(reportMdPath) : null;
+  const htmlBuf = htmlExists ? fs.readFileSync(reportHtmlPath) : null;
+  const markdown = mdBuf ? mdBuf.toString('utf8') : '';
+  const html = htmlBuf ? htmlBuf.toString('utf8') : '';
+  const diskMdSha256 = mdBuf ? crypto.createHash('sha256').update(mdBuf).digest('hex') : null;
+  const diskHtmlSha256 = htmlBuf ? crypto.createHash('sha256').update(htmlBuf).digest('hex') : null;
   const htmlVisibleAll = htmlExists ? extractHtmlVisibleText(html, { stripAppendix: false }) : '';
   const htmlVisibleBody = htmlExists ? extractHtmlVisibleText(html, { stripAppendix: true }) : '';
   const mdBody = mdExists ? extractMdBodyForNumberScan(markdown) : '';
 
-  if (mdExists && hasPlaceholders(markdown)) {
+  // Pre-compile expected single-source artifacts in memory so placeholder checks distinguish
+  // legitimate verbatim user quotes containing `{{...}}` from real/hand-injected unresolved slots.
+  const expectedCompiled = (reportSpec && evidenceDoc && claimsDoc)
+    ? compileReportArtifacts({
+        spec: reportSpec,
+        evidenceDoc,
+        claimsDoc,
+        metricsDoc: metricsDoc ?? { schema_version: '2.0', metrics: [] },
+        sourceIndexDoc,
+        validateMetricsSchema: false,
+      })
+    : null;
+
+  const countPlaceholders = (text, re) => {
+    const counts = new Map();
+    for (const m of String(text ?? '').matchAll(re)) {
+      counts.set(m[0], (counts.get(m[0]) ?? 0) + 1);
+    }
+    return counts;
+  };
+  const hasUnexpectedPlaceholders = (actualText, expectedText) => {
+    if (typeof expectedText !== 'string') return hasPlaceholders(actualText);
+    const re = /\{\{[^}]+\}\}|PLACEHOLDER|<!--\s*METHOD_MODULE\s*-->/g;
+    const actual = countPlaceholders(actualText, re);
+    const allowed = countPlaceholders(expectedText, re);
+    for (const [tok, cnt] of actual) {
+      if (cnt > (allowed.get(tok) ?? 0)) return true;
+    }
+    return false;
+  };
+
+  if (mdExists && hasUnexpectedPlaceholders(markdown, expectedCompiled?.ok ? expectedCompiled.mdOutput : null)) {
     addErr('unresolved_placeholders', 'report.md 含有未解析占位符');
   }
-  if (htmlExists && hasPlaceholders(html)) {
+  if (htmlExists && hasUnexpectedPlaceholders(html, expectedCompiled?.ok ? expectedCompiled.htmlOutput : null)) {
     addErr('unresolved_placeholders', 'report.html 含有未解析占位符');
   }
 
   if (htmlExists) {
+    const allowedHtmlPlaceholders = expectedCompiled?.ok
+      ? countPlaceholders(expectedCompiled.htmlOutput, /\{\{[A-Z0-9_]+\}\}/g)
+      : null;
     const htmlCheck = validateReportHtml(html, {
       path: reportHtmlPath,
       requires: ['id="answer"', 'id="data"', 'nav-toggle'],
+      allowedPlaceholderCounts: allowedHtmlPlaceholders,
     });
     for (const w of htmlCheck.warnings) addWarn(w.code, `report.html: [${w.code}] ${w.message}`);
     for (const e of htmlCheck.errors) addErr(e.code, `report.html: [${e.code}] ${e.message}`);
@@ -628,6 +760,7 @@ export async function runCheckCommand(argv) {
     const registeredPool = buildRegisteredNumberPool({
       metrics,
       evidenceEntries: evidenceEntriesList,
+      claims: claimsList,
       reportSpec,
       sourceIndexDoc,
     });
@@ -678,31 +811,36 @@ export async function runCheckCommand(argv) {
     }
   }
 
-  // Gate 7c: Deterministic MD/HTML compilation parity against report-spec.json + ledgers (blocks direct hot-patching)
-  if (reportSpec && evidenceDoc && claimsDoc && mdExists && htmlExists) {
-    const expected = compileReportArtifacts({
-      spec: reportSpec,
-      evidenceDoc,
-      claimsDoc,
-      metricsDoc: metricsDoc ?? { schema_version: '2.0', metrics: [] },
-      sourceIndexDoc,
-      validateMetricsSchema: false,
-    });
-    if (expected.ok) {
-      const normEol = (s) => String(s ?? '').replace(/\r\n/g, '\n');
-      if (normEol(markdown) !== normEol(expected.mdOutput)) {
+  // Gate 7c: Deterministic MD/HTML byte & SHA-256 compilation parity against report-spec.json + ledgers
+  let parity = null;
+  if (expectedCompiled && mdExists && htmlExists) {
+    if (expectedCompiled.ok) {
+      const expectedMdBuf = Buffer.from(expectedCompiled.mdOutput, 'utf8');
+      const expectedHtmlBuf = Buffer.from(expectedCompiled.htmlOutput, 'utf8');
+      parity = {
+        md_sha256: diskMdSha256,
+        expected_md_sha256: expectedCompiled.mdSha256,
+        html_sha256: diskHtmlSha256,
+        expected_html_sha256: expectedCompiled.htmlSha256,
+        artifact_version: expectedCompiled.artifactVersion,
+      };
+      if (!mdBuf.equals(expectedMdBuf) || diskMdSha256 !== expectedCompiled.mdSha256) {
         addErr(
           'report_out_of_sync_with_spec',
-          'report.md 与 report-spec.json 及账本重编译结果不一致（疑似直接手改 report.md；请改写结构化输入后重跑 quali.mjs render）',
+          `report.md 与 report-spec.json 及账本重编译字节/SHA-256 不一致（disk SHA-256=${diskMdSha256}，expected SHA-256=${expectedCompiled.mdSha256}；请改写结构化输入后重跑 quali.mjs render）`,
         );
       }
       const versionMatch = html.match(/<meta\s+name=["']artifact-version["']\s+content=["']([^"']+)["']\s*\/?>/i);
       const htmlVersion = versionMatch?.[1] ?? null;
-      if (normEol(html) !== normEol(expected.htmlOutput) || htmlVersion !== expected.artifactVersion) {
+      if (!htmlBuf.equals(expectedHtmlBuf) || diskHtmlSha256 !== expectedCompiled.htmlSha256 || htmlVersion !== expectedCompiled.artifactVersion) {
         addErr(
           'report_out_of_sync_with_spec',
-          `report.html 与 report-spec.json 及账本重编译结果不一致（artifact-version=${htmlVersion ?? 'missing'}，期望 ${expected.artifactVersion}；请改写结构化输入后重跑 quali.mjs render）`,
+          `report.html 与 report-spec.json 及账本重编译字节/SHA-256 不一致（disk SHA-256=${diskHtmlSha256}，expected SHA-256=${expectedCompiled.htmlSha256}，artifact-version=${htmlVersion ?? 'missing'}，期望 ${expectedCompiled.artifactVersion}；禁止直接手改 HTML，请改写结构化输入后重跑 quali.mjs render）`,
         );
+      }
+    } else if (errors.length === 0) {
+      for (const failure of expectedCompiled.failures ?? []) {
+        addErr('report_compile_error', `单源重编失败：${failure}`);
       }
     }
   }
@@ -717,7 +855,7 @@ export async function runCheckCommand(argv) {
   // Gate 8: Auto-register verified_analysis handoff on PASS
   let handoff = { registered: false };
   if (errors.length === 0 && !noRegister && sourceIndexPath && sourceIndexDoc && mdExists && htmlExists) {
-    const reg = registerVerifiedAnalysisHandoff({
+    const reg = await registerVerifiedAnalysisHandoff({
       runDir,
       sourceIndexPath,
       sourceIndexDoc,
@@ -744,6 +882,7 @@ export async function runCheckCommand(argv) {
     run_dir: runDir,
     valid,
     stats,
+    ...(parity ? { parity } : {}),
     errors,
     warnings,
     handoff,

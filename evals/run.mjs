@@ -6,10 +6,12 @@
  *  1. SKILL.md 结构/行数（70–90 行）与 evals.json 数据集/Prompt 完整性检查
  *  2. scripts/test_quali_cli.mjs（ingest + corpus 五子命令 + 大语料性能）
  *  3. scripts/test_quali_render_and_check.mjs（8+1 单源编译 + 硬门禁 + verified_analysis 交接）
- *  4. scripts/test_quali_visuals_and_shell.mjs（Editorial Monograph 外壳 + 9 套结构图 + visual-smoke Chromium）
+ *  4. scripts/test_quali_visuals_and_shell.mjs（Swiss Editorial 外壳 + 9 套结构图 + visual-smoke Chromium）
  *  5. scripts/test_evidence_pipeline.mjs（端到端证据管线 + 离线契约）
- *  6. scripts/test_no_review_surface.mjs（无内嵌审阅缝/CP0 表单/web storage 守卫）
+ *  6. scripts/test_no_review_surface.mjs（无内嵌审阅缝/静态确认表单/web storage 守卫）
  *  7. scripts/lib/planners-modules.test.mjs（公共底座只读解析适配器）
+ *  8. scripts/test_fact_check_esm_and_excel.mjs（ESM 直调 / CLI 回退等价 + 单表 Excel + 语料正则外提）
+ *  9. scripts/test_quali_properties.mjs（零依赖种子性质测试：原音溯源/极性反转、单遍防注入、CSV 往返、双格式确定性防篡改）
  *
  * 用法：
  *   node evals/run.mjs
@@ -74,9 +76,12 @@ const SUITES = [
   { name: 'quali-cli', cmd: [process.execPath, path.join(ROOT, 'scripts', 'test_quali_cli.mjs')] },
   { name: 'quali-render-and-check', cmd: [process.execPath, path.join(ROOT, 'scripts', 'test_quali_render_and_check.mjs')] },
   { name: 'quali-visuals-and-shell', cmd: [process.execPath, path.join(ROOT, 'scripts', 'test_quali_visuals_and_shell.mjs')] },
+  { name: 'quali-hardening', cmd: [process.execPath, path.join(ROOT, 'scripts', 'test_quali_hardening.mjs')] },
   { name: 'evidence-pipeline', cmd: [process.execPath, path.join(ROOT, 'scripts', 'test_evidence_pipeline.mjs')] },
   { name: 'no-review-surface', cmd: [process.execPath, path.join(ROOT, 'scripts', 'test_no_review_surface.mjs')] },
   { name: 'planners-modules', cmd: [process.execPath, '--test', path.join(ROOT, 'scripts', 'lib', 'planners-modules.test.mjs')] },
+  { name: 'fact-check-esm-and-excel', cmd: [process.execPath, path.join(ROOT, 'scripts', 'test_fact_check_esm_and_excel.mjs')] },
+  { name: 'quali-properties', cmd: [process.execPath, path.join(ROOT, 'scripts', 'test_quali_properties.mjs')] },
 ];
 
 runCheckStaticDocs();

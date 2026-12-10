@@ -1,37 +1,61 @@
 /**
- * Deterministic CJK-aware SVG typography, adaptive layout geometry,
- * method monochrome+single-matte-accent palette, and shared FT/Economist
- * direct-labeled horizontal frequency bar chart for planners-quali-box.
+ * Deterministic CJK-aware SVG typography, unified Swiss Editorial design tokens,
+ * thin SVG architectural primitives, deterministic IDs, and direct-labeled
+ * horizontal frequency bar chart for planners-quali-box.
  */
+import crypto from 'node:crypto';
 
-export const FONT_SANS = '"PingFang SC","Noto Sans CJK SC","Hiragino Sans GB",system-ui,sans-serif';
-export const FONT_SERIF = '"Songti SC","Noto Serif CJK SC","STSong",Georgia,serif';
+export const FONT_SANS = 'Inter,"SF Pro Text","PingFang SC","Noto Sans CJK SC","Hiragino Sans GB",system-ui,-apple-system,sans-serif';
+export const FONT_DISPLAY = 'Inter,"SF Pro Display","PingFang SC","Noto Sans CJK SC","Hiragino Sans GB",system-ui,-apple-system,sans-serif';
 export const FONT_MONO = 'ui-monospace,SFMono-Regular,Menlo,monospace';
 
-export const PAPER = '#F5F2EB';
-export const PANEL = '#FDFCF9';
-export const TINT = '#F2EFE7';
-export const INK = '#171816';
-export const INK_SOFT = '#3A3D38';
-export const MUTED = '#656861';
-export const LINE = '#D6D2C7';
-export const LINE_STRONG = '#B9B4A6';
+// Calibrated Swiss Editorial Token Contract (shared across planners-quali-box & planners-quanti-box)
+export const PAPER = '#FAFAF8';
+export const SURFACE = '#FFFFFF';
+export const SURFACE_SUBTLE = '#F6F6F2';
+export const INK = '#111111';
+export const INK_SECONDARY = '#4A4A45';
+export const INK_MUTED = '#686862';
+export const GRID_HAIRLINE = '#F1F1EC';
+export const RULE_SUBTLE = '#E8E8E2';
+export const AXIS_STRONG = '#111111';
+export const ACCENT = '#B8321A';
+export const ACCENT_SOFT = '#FAF1EF';
+export const BAR_NEUTRAL = '#C9C9C3';
+export const BAR_CONTRAST = '#73736D';
 
-export const METHOD_PALETTE = {
-  ogilvy: { accent: '#8C3F30', soft: '#F6ECE8', dark: '#5D261C' },
-  needscope: { accent: '#2E4A68', soft: '#EAEFF4', dark: '#1E3348' },
-  gwtb: { accent: '#244763', soft: '#E9EFF4', dark: '#173146' },
-  tbwa: { accent: '#8A6320', soft: '#F4EEE1', dark: '#1B1C19' },
-  'levi-strauss': { accent: '#2B5B5E', soft: '#E8F0F0', dark: '#1C3F42' },
-  'jobs-value-chain': { accent: '#2D5A47', soft: '#E9F1ED', dark: '#1C3C2F' },
-  'brand-relationship': { accent: '#743949', soft: '#F4EAEB', dark: '#4D232F' },
-  'brand-community': { accent: '#2F506B', soft: '#EAF0F5', dark: '#1E364A' },
-  'inductive-thematic': { accent: '#2F4F66', soft: '#EAEFF3', dark: '#1F3647' },
-};
+// Dark architectural anchor block inverse tokens (high contrast on #111111)
+export const INVERSE_TEXT = '#FFFFFF';
+export const INVERSE_MUTED = '#D4D4CE';
+export const INVERSE_ACCENT = '#E87A64';
+export const INVERSE_ACCENT_SOFT = '#E6B3A8';
+export const INVERSE_RULE = 'rgba(255,255,255,0.16)';
 
-export function getMethodPalette(method) {
-  return METHOD_PALETTE[method] ?? METHOD_PALETTE['inductive-thematic'];
-}
+// Semantic aliases aligned to unified Swiss Editorial tokens
+export const PANEL = SURFACE;
+export const TINT = SURFACE_SUBTLE;
+export const INK_SOFT = INK_SECONDARY;
+export const MUTED = INK_MUTED;
+export const LINE = RULE_SUBTLE;
+export const LINE_STRONG = AXIS_STRONG;
+
+export const SWISS_PALETTE = Object.freeze({
+  paper: PAPER,
+  surface: SURFACE,
+  surfaceSubtle: SURFACE_SUBTLE,
+  ink: INK,
+  inkSecondary: INK_SECONDARY,
+  inkMuted: INK_MUTED,
+  gridHairline: GRID_HAIRLINE,
+  ruleSubtle: RULE_SUBTLE,
+  axisStrong: AXIS_STRONG,
+  accent: ACCENT,
+  accentSoft: ACCENT_SOFT,
+  barNeutral: BAR_NEUTRAL,
+  barContrast: BAR_CONTRAST,
+  dark: INK,
+  soft: ACCENT_SOFT,
+});
 
 export function escXml(value) {
   return String(value ?? '')
@@ -41,6 +65,105 @@ export function escXml(value) {
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;');
 }
+
+/**
+ * Deterministic short SVG element ID (prevents cross-SVG `<defs>` ID collisions
+ * while keeping rendered HTML 100% byte-deterministic for SHA-256 parity checks).
+ */
+export function makeDeterministicId(prefix, seed) {
+  const safePrefix = String(prefix || 'svg').replace(/[^A-Za-z0-9_-]+/g, '-');
+  const hash = crypto
+    .createHash('sha256')
+    .update(typeof seed === 'string' ? seed : JSON.stringify(seed ?? ''))
+    .digest('hex')
+    .slice(0, 10);
+  return `${safePrefix}-${hash}`;
+}
+
+// ============================================================================
+// Thin Swiss Editorial SVG Architectural Primitives (0px sharp geometry)
+// ============================================================================
+
+export function svgRule({
+  x1,
+  y1,
+  x2,
+  y2,
+  stroke = RULE_SUBTLE,
+  width = 1,
+  dashed = '',
+}) {
+  const dashAttr = dashed ? ` stroke-dasharray="${dashed}"` : '';
+  return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${stroke}" stroke-width="${width}"${dashAttr}/>`;
+}
+
+export function svgBlock({
+  x,
+  y,
+  width,
+  height,
+  fill = SURFACE,
+  stroke = '',
+  strokeWidth = 1,
+  dashed = '',
+}) {
+  const strokeAttr = stroke ? ` stroke="${stroke}" stroke-width="${strokeWidth}"` : '';
+  const dashAttr = dashed ? ` stroke-dasharray="${dashed}"` : '';
+  return `<rect x="${x}" y="${y}" width="${width}" height="${height}" fill="${fill}"${strokeAttr}${dashAttr}/>`;
+}
+
+export function svgText({
+  x,
+  y,
+  text,
+  size = 12,
+  weight = '400',
+  fill = INK,
+  anchor = 'start',
+  family = FONT_SANS,
+  letterSpacing = null,
+  transform = null,
+  opacity = null,
+}) {
+  const attrs = [
+    `x="${x}"`,
+    `y="${y}"`,
+    `font-family='${family}'`,
+    `font-size="${size}"`,
+    `font-weight="${weight}"`,
+    `fill="${fill}"`,
+  ];
+  if (anchor && anchor !== 'start') attrs.push(`text-anchor="${anchor}"`);
+  if (letterSpacing) attrs.push(`letter-spacing="${letterSpacing}"`);
+  if (transform) attrs.push(`transform="${transform}"`);
+  if (opacity !== null && opacity !== undefined) attrs.push(`fill-opacity="${opacity}"`);
+  return `<text ${attrs.join(' ')}>${escXml(text)}</text>`;
+}
+
+export function wrapMethodSvg({
+  diagramId,
+  width,
+  height,
+  ariaLabel,
+  title = ariaLabel,
+  attrs = {},
+  defs = '',
+  body = '',
+}) {
+  const extraAttrs = Object.entries(attrs)
+    .filter(([, v]) => v !== undefined && v !== null)
+    .map(([k, v]) => ` ${k}="${escXml(v)}"`)
+    .join('');
+  const defsBlock = defs ? `\n    <defs>${defs}</defs>` : '';
+  return `<svg class="method-svg" data-diagram="${escXml(diagramId)}"${extraAttrs} viewBox="0 0 ${width} ${height}" role="img" aria-label="${escXml(ariaLabel)}">
+    <title>${escXml(title)}</title>${defsBlock}
+    ${body}
+  </svg>`;
+}
+
+// ============================================================================
+// Deterministic CJK-Aware Text Measurement & Wrapping
+// ============================================================================
 
 function isFullWidthCode(code) {
   return (
@@ -90,14 +213,12 @@ export function wrapSvgLines(text, maxWidthPx, fontSize = 13, maxLines = 3) {
     const ch = chars[i];
     const chW = measureCharUnits(ch) * fontSize;
     if (current && currentW + chW > maxWidthPx) {
-      // Never start the next line with closing/mid punctuation (kinsoku-lite)
       if (NO_LINE_START_RE.test(ch)) {
         current += ch;
         lines.push(current.trimEnd());
         current = '';
         currentW = 0;
       } else {
-        // Avoid breaking inside an ASCII word if we can split at the last space
         const lastSpace = current.lastIndexOf(' ');
         const isAsciiChar = ch.charCodeAt(0) < 128 && ch !== ' ';
         if (isAsciiChar && lastSpace > 0 && current.length - lastSpace <= 16) {
@@ -165,21 +286,24 @@ export function linesHeight(lines, fontSize = 13, lineHeight = 1.46) {
 }
 
 /**
- * Shared FT/Economist-grade direct-labeled horizontal SVG bar chart.
- * Strictly renders numbers already present in metrics-ledger.json (`report_tokens` or exact ratios).
+ * Swiss Editorial direct-labeled horizontal SVG bar chart.
+ * Strictly renders numbers already present in metrics-ledger.json (`report_tokens` or exact ratios),
+ * highlighting the true maximum value(s) in deep print vermilion `#B8321A`.
  */
 export function renderHorizontalBarChartSvg({
   metrics,
-  accentColor = '#2F4F66',
+  accentColor = ACCENT,
   ariaLabel = '编码主题频次分布图',
   diagramId = 'inductive-frequency-bars',
 }) {
   if (!Array.isArray(metrics) || metrics.length === 0) return '';
 
   const width = 860;
-  const padX = 18;
-  const padTop = 26;
-  const padBottom = 18;
+  const padX = 10;
+  const headerY = 18;
+  const ruleY = 28;
+  const padTop = 36;
+  const padBottom = 16;
   const labelFontSize = 12.5;
   const valFontSize = 12.5;
 
@@ -198,15 +322,12 @@ export function renderHorizontalBarChartSvg({
     return { m, isRatio, pct, directLabel, labelLines, labelW, valW };
   });
 
-  const leftColW = Math.min(224, Math.max(146, Math.max(...prepared.map((p) => p.labelW)) + 18));
-  const rightColW = Math.min(240, Math.max(114, Math.max(...prepared.map((p) => p.valW)) + 20));
+  const leftColW = Math.min(226, Math.max(146, Math.max(...prepared.map((p) => p.labelW)) + 18));
+  const rightColW = Math.min(248, Math.max(120, Math.max(...prepared.map((p) => p.valW)) + 22));
   const barX = padX + leftColW;
   const barMaxW = Math.max(240, width - barX - rightColW - padX);
-  const maxVal = Math.max(
-    1,
-    ...prepared.map((p) => (p.isRatio ? Math.max(p.pct, 0) : Math.max(p.pct, 0))),
-  );
-  // Keep ratio scale sensible (cap domain cleanly at max(maxVal, 60) or 100 so bars stay proportionate)
+  const rawMax = Math.max(...prepared.map((p) => Math.max(p.pct, 0)));
+  const maxVal = Math.max(1, rawMax);
   const allRatio = prepared.every((p) => p.isRatio);
   const scaleMax = allRatio ? (maxVal > 60 ? 100 : Math.max(50, Math.ceil(maxVal / 10) * 10)) : maxVal;
 
@@ -214,46 +335,63 @@ export function renderHorizontalBarChartSvg({
   const rowSvgs = [];
 
   prepared.forEach((item, idx) => {
+    const isMax = rawMax > 0 && Math.abs(item.pct - rawMax) < 1e-9;
     const isTwoLine = item.labelLines.length > 1;
-    const rowH = isTwoLine ? 52 : 40;
-    const barH = 20;
+    const rowH = isTwoLine ? 52 : 42;
+    const barH = 18;
     const barY = curY + Math.round((rowH - barH) / 2);
     const barW = Math.max(6, Math.round((Math.max(0, item.pct) / scaleMax) * barMaxW));
-    const fill = idx === 0 ? accentColor : '#7B8286';
+    const fill = isMax ? accentColor : BAR_NEUTRAL;
 
-    const labelTopY = isTwoLine ? curY + 7 : curY + 12;
+    const labelTopY = isTwoLine ? curY + 7 : curY + 13;
     const labelSvg = renderSvgTextLines({
-      x: barX - 12,
+      x: barX - 14,
       topY: labelTopY,
       lines: item.labelLines,
       fontSize: labelFontSize,
       lineHeight: 1.32,
-      fill: idx === 0 ? INK : INK_SOFT,
-      fontWeight: idx === 0 ? '600' : '400',
+      fill: isMax ? INK : INK_SECONDARY,
+      fontWeight: isMax ? '700' : '500',
       anchor: 'end',
     });
 
-    const valY = barY + 14.5;
+    const valY = barY + 13.5;
     const sepY = curY + rowH;
 
     rowSvgs.push(`<g>
       ${labelSvg}
-      <rect x="${barX}" y="${barY}" width="${barW}" height="${barH}" rx="3" fill="${fill}"/>
-      <text x="${barX + barW + 10}" y="${valY}" font-family='${FONT_MONO}' font-size="${valFontSize}" font-weight="${idx === 0 ? '700' : '600'}" fill="${idx === 0 ? INK : INK_SOFT}">${escXml(item.directLabel)}</text>
-      ${idx < prepared.length - 1 ? `<line x1="${padX}" y1="${sepY}" x2="${width - padX}" y2="${sepY}" stroke="#ECE8DD" stroke-width="1"/>` : ''}
+      ${svgBlock({ x: barX, y: barY, width: barW, height: barH, fill })}
+      ${svgText({
+        x: barX + barW + 10,
+        y: valY,
+        text: item.directLabel,
+        size: valFontSize,
+        weight: isMax ? '800' : '600',
+        fill: isMax ? accentColor : INK_SECONDARY,
+        family: FONT_SANS,
+      })}
+      ${idx < prepared.length - 1 ? svgRule({ x1: padX, y1: sepY, x2: width - padX, y2: sepY, stroke: GRID_HAIRLINE, width: 1 }) : ''}
     </g>`);
 
     curY += rowH;
   });
 
   const totalH = curY + padBottom;
-  const headerSvg = `<text x="${barX}" y="14" font-family='${FONT_MONO}' font-size="11.5" font-weight="600" fill="${MUTED}" letter-spacing="0.06em">DIRECT-LABELED CODED FREQUENCY</text>`;
-  const axisLine = `<line x1="${barX}" y1="${padTop - 2}" x2="${barX}" y2="${curY}" stroke="${LINE_STRONG}" stroke-width="1.2"/>`;
+  const body = [
+    svgText({ x: barX - 14, y: headerY, text: '主题编码', size: 11.5, weight: '700', fill: INK_MUTED, anchor: 'end' }),
+    svgText({ x: barX, y: headerY, text: '频次与占比', size: 11.5, weight: '700', fill: INK }),
+    svgText({ x: width - padX, y: headerY, text: '■ 深朱红：最高频核心主题', size: 11.5, weight: '700', fill: accentColor, anchor: 'end' }),
+    svgRule({ x1: padX, y1: ruleY, x2: width - padX, y2: ruleY, stroke: AXIS_STRONG, width: 1.5 }),
+    svgRule({ x1: barX, y1: ruleY, x2: barX, y2: curY, stroke: AXIS_STRONG, width: 1.5 }),
+    ...rowSvgs,
+    svgRule({ x1: padX, y1: curY, x2: width - padX, y2: curY, stroke: RULE_SUBTLE, width: 1 }),
+  ].join('\n    ');
 
-  return `<svg class="method-svg" data-diagram="${escXml(diagramId)}" viewBox="0 0 ${width} ${totalH}" role="img" aria-label="${escXml(ariaLabel)}">
-    <title>${escXml(ariaLabel)}</title>
-    ${headerSvg}
-    ${axisLine}
-    ${rowSvgs.join('\n    ')}
-  </svg>`;
+  return wrapMethodSvg({
+    diagramId,
+    width,
+    height: totalH,
+    ariaLabel,
+    body,
+  });
 }

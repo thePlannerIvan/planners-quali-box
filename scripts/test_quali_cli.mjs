@@ -11,12 +11,15 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { moduleScript } from './lib/planners-modules.mjs';
 import { validateMetrics } from './validation-core.mjs';
+import { runQualiCli } from './quali.mjs';
+import { CliExit } from './lib/cli-args.mjs';
+import { invokeFactCheck } from './lib/fact-check-client.mjs';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const QUALI_CLI = path.join(ROOT, 'scripts', 'quali.mjs');
 const FACT_CHECK_CLI = moduleScript('planners-fact-check', 'scripts/fact-check.mjs');
 
-function runCli(args, { cwd = ROOT, env = process.env, input = undefined } = {}) {
+function runCliSubprocess(args, { cwd = ROOT, env = process.env, input = undefined } = {}) {
   return spawnSync(process.execPath, [QUALI_CLI, ...args], {
     cwd,
     env,
@@ -26,19 +29,47 @@ function runCli(args, { cwd = ROOT, env = process.env, input = undefined } = {})
   });
 }
 
-function runFactCheck(args, { cwd = ROOT } = {}) {
-  return spawnSync(process.execPath, [FACT_CHECK_CLI, ...args], {
-    cwd,
-    encoding: 'utf8',
-    maxBuffer: 16 * 1024 * 1024,
-  });
+async function runCli(args, { cwd = ROOT, env = process.env, input = undefined } = {}) {
+  if (env !== process.env || input !== undefined) {
+    return runCliSubprocess(args, { cwd, env, input });
+  }
+  const prevCwd = process.cwd();
+  const targetCwd = cwd ? path.resolve(cwd) : null;
+  if (targetCwd && targetCwd !== prevCwd) process.chdir(targetCwd);
+  try {
+    const res = await runQualiCli(args);
+    return {
+      status: res?.code ?? 0,
+      stdout: res?.stdout !== undefined && res?.stdout !== null ? `${res.stdout}\n` : '',
+      stderr: res?.stderr !== undefined && res?.stderr !== null ? `${res.stderr}\n` : '',
+    };
+  } catch (err) {
+    if (err instanceof CliExit) {
+      return {
+        status: err.code,
+        stdout: err.stdout !== null ? `${err.stdout}\n` : '',
+        stderr: err.stderr !== null ? `${err.stderr}\n` : '',
+      };
+    }
+    return {
+      status: 1,
+      stdout: '',
+      stderr: `${err?.message || String(err)}\n`,
+    };
+  } finally {
+    if (targetCwd && targetCwd !== prevCwd) process.chdir(prevCwd);
+  }
+}
+
+async function runFactCheck(args, { cwd = ROOT } = {}) {
+  return invokeFactCheck(args, { cwd });
 }
 
 // ---------------------------------------------------------------------------
 // Slice 1: Root & subcommand --help + strict argument parsing + legacy retirement
 // ---------------------------------------------------------------------------
 
-test('legacy disconnected Python scripts are completely retired', () => {
+test('legacy disconnected Python scripts are completely retired', async () => {
   for (const retired of [
     'scripts/preprocess_comments.py',
     'scripts/extract_wordfreq.py',
@@ -50,7 +81,7 @@ test('legacy disconnected Python scripts are completely retired', () => {
   }
 });
 
-test('--help exits 0 at root, ingest, corpus, and every corpus subcommand', () => {
+test('--help exits 0 at root, ingest, corpus, and every corpus subcommand', async () => {
   const helpPaths = [
     ['--help'],
     ['-h'],
@@ -63,26 +94,27 @@ test('--help exits 0 at root, ingest, corpus, and every corpus subcommand', () =
     ['corpus', 'aggregate', '--help'],
   ];
   for (const args of helpPaths) {
-    const res = runCli(args);
+    const res = await runCli(args);
     assert.equal(res.status, 0, `expected exit 0 for quali ${args.join(' ')}, got ${res.status}: ${res.stderr}`);
     assert.match(res.stdout, /用法|Usage/i, `expected usage text for quali ${args.join(' ')}`);
   }
 });
 
-test('strict arg parser rejects unknown commands, unknown flags, and legacy --scope', () => {
-  const badCmd = runCli(['unknown-cmd']);
+test('strict arg parser rejects unknown commands, unknown flags, and legacy --scope', async () => {
+  assert.equal(runCliSubprocess(['--help']).status, 0);
+  const badCmd = runCliSubprocess(['unknown-cmd']);
   assert.equal(badCmd.status, 2);
   assert.match(badCmd.stderr, /未知命令/);
 
-  const badCorpusSub = runCli(['corpus', 'cluster-magic']);
+  const badCorpusSub = await runCli(['corpus', 'cluster-magic']);
   assert.equal(badCorpusSub.status, 2);
   assert.match(badCorpusSub.stderr, /未知 corpus 子命令/);
 
-  const unknownFlag = runCli(['ingest', '--nonexistent-flag', 'a.json', 'out']);
+  const unknownFlag = await runCli(['ingest', '--nonexistent-flag', 'a.json', 'out']);
   assert.equal(unknownFlag.status, 2);
   assert.match(unknownFlag.stderr, /未知参数/);
 
-  const legacyScope = runCli(['ingest', 'a.json', 'out', '--scope', 'all']);
+  const legacyScope = await runCli(['ingest', 'a.json', 'out', '--scope', 'all']);
   assert.equal(legacyScope.status, 2);
   assert.match(legacyScope.stderr, /--read-scope.*--gap-scope/);
 });
@@ -91,7 +123,7 @@ test('strict arg parser rejects unknown commands, unknown flags, and legacy --sc
 // Slice 2: ingest (CSV embedded newlines, TSV, JSON, JSONL, XLSX, unread/excluded, read_scope/gap_scope)
 // ---------------------------------------------------------------------------
 
-test('ingest handles RFC-4180 CSV with embedded newlines, maps all canonical fields, separates record_id from source_id, and passes fact-check ledger validate', (t) => {
+test('ingest handles RFC-4180 CSV with embedded newlines, maps all canonical fields, separates record_id from source_id, and passes fact-check ledger validate', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-ingest-csv-'));
   t.after(() => rmDir(dir));
 
@@ -109,7 +141,7 @@ test('ingest handles RFC-4180 CSV with embedded newlines, maps all canonical fie
       dataset_id: 'social-comments',
       path: 'comments.csv',
       format: 'csv',
-      provenance: 'primary',
+      provenance: 'source',
       role: '社媒原始评论',
       text_fields: ['body'],
       locator_fields: ['id'],
@@ -126,7 +158,7 @@ test('ingest handles RFC-4180 CSV with embedded newlines, maps all canonical fie
   }, null, 2));
 
   const outDir = path.join(dir, 'out');
-  const res = runCli(['ingest', configPath, outDir]);
+  const res = await runCli(['ingest', configPath, outDir]);
   assert.equal(res.status, 0, `ingest failed: ${res.stderr}`);
   const summary = JSON.parse(res.stdout);
   assert.equal(summary.ok, true);
@@ -159,12 +191,12 @@ test('ingest handles RFC-4180 CSV with embedded newlines, maps all canonical fie
 
   const idxPath = path.join(outDir, 'source-index.json');
   const idx = JSON.parse(fs.readFileSync(idxPath, 'utf8'));
-  assert.equal(idx.contract_version, 'source-index/2.1.0');
+  assert.equal(idx.contract_version, 'source-index/3.0.0');
   assert.match(idx.index_sha256, /^[a-f0-9]{64}$/);
   assert.equal(idx.sources[0].coverage.counts.logical_records, 3);
   assert.ok(idx.sources[0].coverage.counts.physical_lines > 3, 'physical_lines must exceed logical_records');
 
-  const val = runFactCheck(['ledger', 'validate', idxPath, '--strict-files']);
+  const val = await runFactCheck(['ledger', 'validate', idxPath, '--strict-files']);
   assert.equal(val.status, 0, `fact-check ledger validate failed:\n${val.stdout}\n${val.stderr}`);
   const valJson = JSON.parse(val.stdout);
   assert.equal(valJson.valid, true);
@@ -172,7 +204,7 @@ test('ingest handles RFC-4180 CSV with embedded newlines, maps all canonical fie
   assert.equal(valJson.warnings.length, 0);
 });
 
-test('ingest supports TSV, nested JSON, and JSONL in one batch and enforces JSON locator_fields', (t) => {
+test('ingest supports TSV, nested JSON, and JSONL in one batch and enforces JSON locator_fields', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-ingest-multi-'));
   t.after(() => rmDir(dir));
 
@@ -206,7 +238,7 @@ test('ingest supports TSV, nested JSON, and JSONL in one batch and enforces JSON
 
   const cfgPath = path.join(dir, 'multi.json');
   fs.writeFileSync(cfgPath, JSON.stringify({
-    provenance: 'primary',
+    provenance: 'source',
     datasets: [
       {
         dataset_id: 'tsv-open',
@@ -240,7 +272,7 @@ test('ingest supports TSV, nested JSON, and JSONL in one batch and enforces JSON
   }, null, 2));
 
   const outDir = path.join(dir, 'out');
-  const res = runCli(['ingest', cfgPath, outDir]);
+  const res = await runCli(['ingest', cfgPath, outDir]);
   assert.equal(res.status, 0, `multi ingest failed: ${res.stderr}`);
   const records = fs.readFileSync(path.join(outDir, 'normalized-corpus.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
   assert.equal(records.length, 6);
@@ -250,21 +282,21 @@ test('ingest supports TSV, nested JSON, and JSONL in one batch and enforces JSON
   assert.equal(records[4].record_id, 'jsonl-notes__l1');
   assert.equal(records[4].group, 'BrandX');
 
-  const val = runFactCheck(['ledger', 'validate', path.join(outDir, 'source-index.json'), '--strict-files']);
+  const val = await runFactCheck(['ledger', 'validate', path.join(outDir, 'source-index.json'), '--strict-files']);
   assert.equal(val.status, 0, val.stdout + val.stderr);
 
   // Nested JSON without locator_fields and without allow_positional_locator must fail
   const badJsonCfg = path.join(dir, 'bad-json.json');
   fs.writeFileSync(badJsonCfg, JSON.stringify({
-    provenance: 'primary',
+    provenance: 'source',
     datasets: [{ dataset_id: 'bad-json', path: 'nested.json', record_path: 'posts[].comments[]', text_fields: ['text'] }],
   }));
-  const badRes = runCli(['ingest', badJsonCfg, path.join(dir, 'out-bad')]);
+  const badRes = await runCli(['ingest', badJsonCfg, path.join(dir, 'out-bad')]);
   assert.equal(badRes.status, 1);
   assert.match(badRes.stderr, /locator_fields|allow_positional_locator/);
 });
 
-test('ingest reads multi-sheet .xlsx with embedded cell newlines and gives crisp 1-line install hint when openpyxl is missing', (t) => {
+test('ingest reads multi-sheet .xlsx with embedded cell newlines and gives crisp 1-line install hint when openpyxl is missing', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-ingest-xlsx-'));
   t.after(() => rmDir(dir));
 
@@ -289,7 +321,7 @@ wb.save(sys.argv[1])
     datasets: [{
       dataset_id: 'xhs-workbook',
       path: 'multi_sheet.xlsx',
-      provenance: 'primary',
+      provenance: 'source',
       role: '多工作表小红书语料',
       text_fields: ['text'],
       locator_fields: ['id'],
@@ -300,7 +332,7 @@ wb.save(sys.argv[1])
   }, null, 2));
 
   const outDir = path.join(dir, 'out');
-  const res = runCli(['ingest', cfgPath, outDir]);
+  const res = await runCli(['ingest', cfgPath, outDir]);
   assert.equal(res.status, 0, `xlsx ingest failed: ${res.stderr}`);
   const records = fs.readFileSync(path.join(outDir, 'normalized-corpus.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
   assert.equal(records.length, 3);
@@ -309,20 +341,20 @@ wb.save(sys.argv[1])
   assert.equal(records[2].record_id, 'xhs-workbook__Replies__r1');
   assert.equal(records[2].source_id, 'xhs-workbook');
 
-  const val = runFactCheck(['ledger', 'validate', path.join(outDir, 'source-index.json'), '--strict-files']);
+  const val = await runFactCheck(['ledger', 'validate', path.join(outDir, 'source-index.json'), '--strict-files']);
   assert.equal(val.status, 0, val.stdout + val.stderr);
 
   // Test graceful missing-openpyxl error with a real python wrapper using -S (disables site-packages)
   const noSiteShim = path.join(dir, 'python-no-openpyxl.sh');
   fs.writeFileSync(noSiteShim, '#!/bin/sh\nexec python3 -S "$@"\n', { mode: 0o755 });
-  const missRes = runCli(['ingest', cfgPath, path.join(dir, 'out-miss')], {
+  const missRes = await runCli(['ingest', cfgPath, path.join(dir, 'out-miss')], {
     env: { ...process.env, PLANNERS_PYTHON: noSiteShim },
   });
   assert.equal(missRes.status, 1);
   assert.match(missRes.stderr, /pip install openpyxl/);
 });
 
-test('ingest skips disk reads for unread/excluded datasets (no audit_layer_unbound), separates read_scope vs gap_scope, and passes fact-check ledger validate', (t) => {
+test('ingest skips disk reads for unread/excluded datasets (no audit_layer_unbound), separates read_scope vs gap_scope, and passes fact-check ledger validate', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-ingest-coverage-'));
   t.after(() => rmDir(dir));
 
@@ -335,7 +367,7 @@ test('ingest skips disk reads for unread/excluded datasets (no audit_layer_unbou
       {
         dataset_id: 'sampled-comments',
         path: 'sampled.csv',
-        provenance: 'primary',
+        provenance: 'source',
         role: '抽样评论集',
         text_fields: ['text'],
         locator_fields: ['id'],
@@ -367,7 +399,7 @@ test('ingest skips disk reads for unread/excluded datasets (no audit_layer_unbou
   }, null, 2));
 
   const outDir = path.join(dir, 'out');
-  const res = runCli(['ingest', cfgPath, outDir]);
+  const res = await runCli(['ingest', cfgPath, outDir]);
   assert.equal(res.status, 0, `coverage ingest failed: ${res.stderr}`);
 
   const records = fs.readFileSync(path.join(outDir, 'normalized-corpus.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
@@ -385,7 +417,7 @@ test('ingest skips disk reads for unread/excluded datasets (no audit_layer_unbou
   assert.equal(idx.blind_spots.length, 3);
   assert.equal(idx.blind_spots.find(b => b.source_id === 'sampled-comments').gap_scope, '低互动长尾 98 条未抽样');
 
-  const val = runFactCheck(['ledger', 'validate', idxPath, '--strict-files']);
+  const val = await runFactCheck(['ledger', 'validate', idxPath, '--strict-files']);
   assert.equal(val.status, 0, `ledger validate failed:\n${val.stdout}\n${val.stderr}`);
   const valJson = JSON.parse(val.stdout);
   assert.equal(valJson.valid, true);
@@ -398,14 +430,14 @@ test('ingest skips disk reads for unread/excluded datasets (no audit_layer_unbou
     datasets: [{
       dataset_id: 'cli-sampled',
       path: 'sampled.csv',
-      provenance: 'secondary',
+      provenance: 'source',
       text_fields: ['text'],
       locator_fields: ['id'],
       coverage_status: 'partial',
     }],
   }));
   const cliOut = path.join(dir, 'out-cli');
-  const cliRes = runCli([
+  const cliRes = await runCli([
     'ingest', cliPartialCfg, cliOut,
     '--read-scope', '仅读取前 2 行',
     '--gap-scope', '第 3 行之后截断未读',
@@ -420,9 +452,9 @@ test('ingest skips disk reads for unread/excluded datasets (no audit_layer_unbou
   // Invalid source_id with colon or slash must be rejected
   const badIdCfg = path.join(dir, 'bad-id.json');
   fs.writeFileSync(badIdCfg, JSON.stringify({
-    datasets: [{ dataset_id: 'bad:id/here', path: 'sampled.csv', provenance: 'primary', text_fields: ['text'] }],
+    datasets: [{ dataset_id: 'bad:id/here', path: 'sampled.csv', provenance: 'source', text_fields: ['text'] }],
   }));
-  const badIdRes = runCli(['ingest', badIdCfg, path.join(dir, 'out-bad-id')]);
+  const badIdRes = await runCli(['ingest', badIdCfg, path.join(dir, 'out-bad-id')]);
   assert.equal(badIdRes.status, 1);
   assert.match(badIdRes.stderr, /source_id/);
 });
@@ -431,7 +463,7 @@ test('ingest skips disk reads for unread/excluded datasets (no audit_layer_unbou
 // Slice 3: corpus profile (small exact check + 10,000-record large corpus <2s & burst detection)
 // ---------------------------------------------------------------------------
 
-test('corpus profile computes exact distributions, time span, actor concentration, duplicates, and template bursts', (t) => {
+test('corpus profile computes exact distributions, time span, actor concentration, duplicates, and template bursts', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-profile-small-'));
   t.after(() => rmDir(dir));
 
@@ -449,7 +481,7 @@ test('corpus profile computes exact distributions, time span, actor concentratio
   fs.writeFileSync(corpusPath, records.map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf8');
 
   const outPath = path.join(dir, 'profile.json');
-  const res = runCli(['corpus', 'profile', corpusPath, '--out', outPath]);
+  const res = await runCli(['corpus', 'profile', corpusPath, '--out', outPath]);
   assert.equal(res.status, 0, `corpus profile failed: ${res.stderr}`);
   const receipt = JSON.parse(res.stdout);
   assert.equal(receipt.ok, true);
@@ -481,7 +513,7 @@ test('corpus profile computes exact distributions, time span, actor concentratio
   assert.ok(prof.duplicates.near_duplicate_clusters.some((c) => c.sample_record_ids.includes('ds2__r7') && c.sample_record_ids.includes('ds2__r8')));
 });
 
-test('corpus profile processes 10,000-record synthetic large corpus in <2s and detects bot bursts and duplicates', (t) => {
+test('corpus profile processes 10,000-record synthetic large corpus in <2s and detects bot bursts and duplicates', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-profile-10k-'));
   t.after(() => rmDir(dir));
 
@@ -570,7 +602,7 @@ test('corpus profile processes 10,000-record synthetic large corpus in <2s and d
   fs.writeFileSync(corpusPath, lines.join('\n') + '\n', 'utf8');
 
   const t0 = Date.now();
-  const res = runCli(['corpus', 'profile', corpusPath]);
+  const res = await runCli(['corpus', 'profile', corpusPath]);
   const elapsedMs = Date.now() - t0;
 
   assert.equal(res.status, 0, `10k profile failed: ${res.stderr}`);
@@ -594,7 +626,7 @@ test('corpus profile processes 10,000-record synthetic large corpus in <2s and d
 // Slice 4: corpus sample (stratified, extremes, tail, boundary, random — deterministic seeded)
 // ---------------------------------------------------------------------------
 
-test('corpus sample supports stratified, extremes, tail, boundary, and random with deterministic seed and full record_id preservation', (t) => {
+test('corpus sample supports stratified, extremes, tail, boundary, and random with deterministic seed and full record_id preservation', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-sample-'));
   t.after(() => rmDir(dir));
 
@@ -657,9 +689,9 @@ test('corpus sample supports stratified, extremes, tail, boundary, and random wi
   const out1 = path.join(dir, 'strat1.jsonl');
   const out2 = path.join(dir, 'strat2.jsonl');
   const outDiff = path.join(dir, 'strat-diff.jsonl');
-  const s1 = runCli(['corpus', 'sample', corpusPath, '--strategy', 'stratified', '--by', 'group', '--n', '6', '--seed', '7', '--out', out1]);
-  const s2 = runCli(['corpus', 'sample', corpusPath, '--strategy', 'stratified', '--by', 'group', '--n', '6', '--seed', '7', '--out', out2]);
-  const sDiff = runCli(['corpus', 'sample', corpusPath, '--strategy', 'stratified', '--by', 'group', '--n', '6', '--seed', '99', '--out', outDiff]);
+  const s1 = await runCli(['corpus', 'sample', corpusPath, '--strategy', 'stratified', '--by', 'group', '--n', '6', '--seed', '7', '--out', out1]);
+  const s2 = await runCli(['corpus', 'sample', corpusPath, '--strategy', 'stratified', '--by', 'group', '--n', '6', '--seed', '7', '--out', out2]);
+  const sDiff = await runCli(['corpus', 'sample', corpusPath, '--strategy', 'stratified', '--by', 'group', '--n', '6', '--seed', '99', '--out', outDiff]);
   assert.equal(s1.status, 0, s1.stderr);
   assert.equal(s2.status, 0, s2.stderr);
   assert.equal(sDiff.status, 0, sDiff.stderr);
@@ -676,7 +708,7 @@ test('corpus sample supports stratified, extremes, tail, boundary, and random wi
   assert.ok(stratLines1.every((r) => typeof r.context === 'string' && r.context.length > 0 && r.source_id === 'ds'));
 
   // 2. Extremes
-  const extRes = runCli(['corpus', 'sample', corpusPath, '--strategy', 'extremes', '--n', '4', '--seed', '42']);
+  const extRes = await runCli(['corpus', 'sample', corpusPath, '--strategy', 'extremes', '--n', '4', '--seed', '42']);
   assert.equal(extRes.status, 0, extRes.stderr);
   const extJson = JSON.parse(extRes.stdout);
   assert.equal(extJson.records.length, 4);
@@ -685,7 +717,7 @@ test('corpus sample supports stratified, extremes, tail, boundary, and random wi
   assert.ok(extJson.records.some((r) => r.engagement === 0), 'extremes must include lowest engagement record');
 
   // 3. Tail (prioritizes low engagement + rare actors + unique text over high-engagement duplicates)
-  const tailRes = runCli(['corpus', 'sample', corpusPath, '--strategy', 'tail', '--n', '5', '--seed', '42']);
+  const tailRes = await runCli(['corpus', 'sample', corpusPath, '--strategy', 'tail', '--n', '5', '--seed', '42']);
   assert.equal(tailRes.status, 0, tailRes.stderr);
   const tailJson = JSON.parse(tailRes.stdout);
   assert.equal(tailJson.records.length, 5);
@@ -693,7 +725,7 @@ test('corpus sample supports stratified, extremes, tail, boundary, and random wi
   assert.ok(tailJson.records.some((r) => r.group === 'BrandC' || r.engagement === 0), 'tail should surface quiet/minority voices');
 
   // 4. Boundary (surfaces contrastive / negation / edge-length / edge-time candidates)
-  const bndRes = runCli(['corpus', 'sample', corpusPath, '--strategy', 'boundary', '--n', '5', '--seed', '42']);
+  const bndRes = await runCli(['corpus', 'sample', corpusPath, '--strategy', 'boundary', '--n', '5', '--seed', '42']);
   assert.equal(bndRes.status, 0, bndRes.stderr);
   const bndJson = JSON.parse(bndRes.stdout);
   assert.equal(bndJson.records.length, 5);
@@ -701,12 +733,12 @@ test('corpus sample supports stratified, extremes, tail, boundary, and random wi
   assert.ok(bndIds.has('ds__b-0') || bndIds.has('ds__b-1') || bndIds.has('ds__c-1'), 'boundary must surface contrastive/negation/edge records');
 
   // 5. Random determinism & invalid strategy rejection
-  const r1 = runCli(['corpus', 'sample', corpusPath, '--strategy', 'random', '--n', '5', '--seed', '123']);
-  const r2 = runCli(['corpus', 'sample', corpusPath, '--strategy', 'random', '--n', '5', '--seed', '123']);
+  const r1 = await runCli(['corpus', 'sample', corpusPath, '--strategy', 'random', '--n', '5', '--seed', '123']);
+  const r2 = await runCli(['corpus', 'sample', corpusPath, '--strategy', 'random', '--n', '5', '--seed', '123']);
   assert.equal(r1.status, 0, r1.stderr);
   assert.deepEqual(JSON.parse(r1.stdout).records.map((r) => r.record_id), JSON.parse(r2.stdout).records.map((r) => r.record_id));
 
-  const badStrat = runCli(['corpus', 'sample', corpusPath, '--strategy', 'magic', '--n', '5']);
+  const badStrat = await runCli(['corpus', 'sample', corpusPath, '--strategy', 'magic', '--n', '5']);
   assert.equal(badStrat.status, 2);
 });
 
@@ -714,7 +746,7 @@ test('corpus sample supports stratified, extremes, tail, boundary, and random wi
 // Slice 5: corpus search (query, regex, contrastive, negation, exclude, metadata filters)
 // ---------------------------------------------------------------------------
 
-test('corpus search supports keyword, regex, contrastive tension cues, negation, exclude, metadata filters, and matched snippets', (t) => {
+test('corpus search supports keyword, regex, contrastive tension cues, negation, exclude, metadata filters, and matched snippets', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-search-'));
   t.after(() => rmDir(dir));
 
@@ -730,7 +762,7 @@ test('corpus search supports keyword, regex, contrastive tension cues, negation,
   fs.writeFileSync(corpusPath, records.map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf8');
 
   // 1. Built-in --contrastive matcher (vital for TBWA & Levi-Strauss)
-  const conRes = runCli(['corpus', 'search', corpusPath, '--contrastive']);
+  const conRes = await runCli(['corpus', 'search', corpusPath, '--contrastive']);
   assert.equal(conRes.status, 0, conRes.stderr);
   const conJson = JSON.parse(conRes.stdout);
   assert.equal(conJson.total_matches, 4);
@@ -742,7 +774,7 @@ test('corpus search supports keyword, regex, contrastive tension cues, negation,
   }
 
   // 2. --contrastive + --dataset + --role + --limit
-  const scopedRes = runCli(['corpus', 'search', corpusPath, '--contrastive', '--dataset', 'ds1', '--role', 'consumer_spontaneous', '--limit', '1']);
+  const scopedRes = await runCli(['corpus', 'search', corpusPath, '--contrastive', '--dataset', 'ds1', '--role', 'consumer_spontaneous', '--limit', '1']);
   assert.equal(scopedRes.status, 0, scopedRes.stderr);
   const scopedJson = JSON.parse(scopedRes.stdout);
   assert.equal(scopedJson.total_matches, 2);
@@ -750,22 +782,22 @@ test('corpus search supports keyword, regex, contrastive tension cues, negation,
   assert.equal(scopedJson.matches[0].record_id, 'ds1__s1');
 
   // 3. --query + --exclude
-  const qRes = runCli(['corpus', 'search', corpusPath, '--query', '轻', '--exclude', '氮气']);
+  const qRes = await runCli(['corpus', 'search', corpusPath, '--query', '轻', '--exclude', '氮气']);
   assert.equal(qRes.status, 0, qRes.stderr);
   const qJson = JSON.parse(qRes.stdout);
   assert.deepEqual(qJson.matches.map((m) => m.record_id), ['ds1__s1']);
 
   // 4. --regex + invalid regex error
-  const rxRes = runCli(['corpus', 'search', corpusPath, '--regex', '起毛|透气']);
+  const rxRes = await runCli(['corpus', 'search', corpusPath, '--regex', '起毛|透气']);
   assert.equal(rxRes.status, 0, rxRes.stderr);
   assert.deepEqual(JSON.parse(rxRes.stdout).matches.map((m) => m.record_id), ['ds2__s5', 'ds2__s6']);
 
-  const badRx = runCli(['corpus', 'search', corpusPath, '--regex', '[unclosed']);
+  const badRx = await runCli(['corpus', 'search', corpusPath, '--regex', '[unclosed']);
   assert.equal(badRx.status, 2);
   assert.match(badRx.stderr, /正则/);
 
   // 5. --negation
-  const negRes = runCli(['corpus', 'search', corpusPath, '--negation']);
+  const negRes = await runCli(['corpus', 'search', corpusPath, '--negation']);
   assert.equal(negRes.status, 0, negRes.stderr);
   const negIds = JSON.parse(negRes.stdout).matches.map((m) => m.record_id);
   assert.ok(negIds.includes('ds2__s6'));
@@ -776,7 +808,7 @@ test('corpus search supports keyword, regex, contrastive tension cues, negation,
 // Slice 6: corpus group (--by actor timelines & --by thread reply chains)
 // ---------------------------------------------------------------------------
 
-test('corpus group builds chronological actor timelines (Brand Relationship) and reply chains with member-to-member depth (Brand Community)', (t) => {
+test('corpus group builds chronological actor timelines (Brand Relationship) and reply chains with member-to-member depth (Brand Community)', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-group-'));
   t.after(() => rmDir(dir));
 
@@ -801,7 +833,7 @@ test('corpus group builds chronological actor timelines (Brand Relationship) and
   fs.writeFileSync(corpusPath, records.map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf8');
 
   // 1. --by actor --min-size 2
-  const actorRes = runCli(['corpus', 'group', corpusPath, '--by', 'actor', '--min-size', '2']);
+  const actorRes = await runCli(['corpus', 'group', corpusPath, '--by', 'actor', '--min-size', '2']);
   assert.equal(actorRes.status, 0, actorRes.stderr);
   const actorJson = JSON.parse(actorRes.stdout);
   assert.equal(actorJson.skipped_unknown_records, 2);
@@ -814,7 +846,7 @@ test('corpus group builds chronological actor timelines (Brand Relationship) and
   assert.deepEqual(alice.timeline.map((e) => e.record_id), ['rel__e1', 'rel__e2', 'rel__e3']);
 
   // 2. --by thread --min-size 2
-  const threadRes = runCli(['corpus', 'group', corpusPath, '--by', 'thread', '--min-size', '2']);
+  const threadRes = await runCli(['corpus', 'group', corpusPath, '--by', 'thread', '--min-size', '2']);
   assert.equal(threadRes.status, 0, threadRes.stderr);
   const threadJson = JSON.parse(threadRes.stdout);
   const mainThread = threadJson.threads.find((th) => th.thread_id === 'th-1');
@@ -834,7 +866,7 @@ test('corpus group builds chronological actor timelines (Brand Relationship) and
   assert.equal(flatThread.max_depth, 0);
   assert.equal(flatThread.has_member_to_member, false);
 
-  const badBy = runCli(['corpus', 'group', corpusPath, '--by', 'invalid']);
+  const badBy = await runCli(['corpus', 'group', corpusPath, '--by', 'invalid']);
   assert.equal(badBy.status, 2);
 });
 
@@ -842,7 +874,7 @@ test('corpus group builds chronological actor timelines (Brand Relationship) and
 // Slice 7: corpus aggregate (single/multi-label, cross-tab, partition, metrics-ledger, unknown record_id guard)
 // ---------------------------------------------------------------------------
 
-test('corpus aggregate validates record_ids, computes single/multi-label counts, cross-tabs, mutually exclusive partitions, and updates metrics-ledger.json', (t) => {
+test('corpus aggregate validates record_ids, computes single/multi-label counts, cross-tabs, mutually exclusive partitions, and updates metrics-ledger.json', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-agg-'));
   t.after(() => rmDir(dir));
 
@@ -882,7 +914,7 @@ test('corpus aggregate validates record_ids, computes single/multi-label counts,
     }],
   }, null, 2));
 
-  const singleRes = runCli([
+  const singleRes = await runCli([
     'corpus', 'aggregate', singleCodedPath,
     '--corpus', corpusPath,
     '--by', 'code',
@@ -935,7 +967,7 @@ test('corpus aggregate validates record_ids, computes single/multi-label counts,
   ];
   fs.writeFileSync(multiCodedPath, multiCoded.map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf8');
 
-  const multiBadPart = runCli([
+  const multiBadPart = await runCli([
     'corpus', 'aggregate', multiCodedPath,
     '--corpus', corpusPath,
     '--by', 'codes',
@@ -944,7 +976,7 @@ test('corpus aggregate validates record_ids, computes single/multi-label counts,
   assert.equal(multiBadPart.status, 1);
   assert.match(multiBadPart.stderr, /互斥|multi|partition/i);
 
-  const multiRes = runCli([
+  const multiRes = await runCli([
     'corpus', 'aggregate', multiCodedPath,
     '--corpus', corpusPath,
     '--by', 'codes',
@@ -968,7 +1000,7 @@ test('corpus aggregate validates record_ids, computes single/multi-label counts,
     JSON.stringify({ record_id: 'ds__INVENTED', code: 'price_barrier' }),
   ].join('\n') + '\n', 'utf8');
   const neverOut = path.join(dir, 'never-written-ledger.json');
-  const unknownRes = runCli(['corpus', 'aggregate', unknownCodedPath, '--corpus', corpusPath, '--by', 'code', '--out', neverOut]);
+  const unknownRes = await runCli(['corpus', 'aggregate', unknownCodedPath, '--corpus', corpusPath, '--by', 'code', '--out', neverOut]);
   assert.equal(unknownRes.status, 1);
   assert.match(unknownRes.stderr, /ds__INVENTED/);
   assert.equal(fs.existsSync(neverOut), false, 'must not write ledger when unknown record_id found');
@@ -979,12 +1011,12 @@ test('corpus aggregate validates record_ids, computes single/multi-label counts,
     JSON.stringify({ record_id: 'ds__r1', code: 'lightweight' }),
     JSON.stringify({ record_id: 'ds__r1', code: 'price_barrier' }),
   ].join('\n') + '\n', 'utf8');
-  const dupRes = runCli(['corpus', 'aggregate', dupCodedPath, '--corpus', corpusPath, '--by', 'code']);
+  const dupRes = await runCli(['corpus', 'aggregate', dupCodedPath, '--corpus', corpusPath, '--by', 'code']);
   assert.equal(dupRes.status, 1);
   assert.match(dupRes.stderr, /重复.*ds__r1|duplicate.*ds__r1/i);
 });
 
-test('boolean flags before positionals do not swallow arguments, read_excel.py --help exits 0, and Chinese-label ingest-to-aggregate chain works end to end', (t) => {
+test('boolean flags before positionals do not swallow arguments, read_excel.py --help exits 0, and Chinese-label ingest-to-aggregate chain works end to end', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-e2e-chain-'));
   t.after(() => rmDir(dir));
 
@@ -1005,7 +1037,7 @@ test('boolean flags before positionals do not swallow arguments, read_excel.py -
     datasets: [{
       dataset_id: 'cn-chain',
       path: 'raw.csv',
-      provenance: 'primary',
+      provenance: 'source',
       text_fields: ['body'],
       locator_fields: ['id'],
       actor_field: 'user',
@@ -1016,12 +1048,12 @@ test('boolean flags before positionals do not swallow arguments, read_excel.py -
 
   // Boolean --strict-files placed BEFORE positional args must not swallow cfgPath
   const outDir = path.join(dir, 'work');
-  const ing = runCli(['ingest', '--strict-files', cfgPath, outDir]);
+  const ing = await runCli(['ingest', '--strict-files', cfgPath, outDir]);
   assert.equal(ing.status, 0, ing.stderr);
 
   const corpusPath = path.join(outDir, 'normalized-corpus.jsonl');
   // Boolean --contrastive placed BEFORE positional corpusPath must not swallow corpusPath
-  const srch = runCli(['corpus', 'search', '--contrastive', corpusPath]);
+  const srch = await runCli(['corpus', 'search', '--contrastive', corpusPath]);
   assert.equal(srch.status, 0, srch.stderr);
   assert.equal(JSON.parse(srch.stdout).total_matches, 2);
 
@@ -1034,7 +1066,7 @@ test('boolean flags before positionals do not swallow arguments, read_excel.py -
   ].join('\n') + '\n', 'utf8');
 
   const ledgerPath = path.join(outDir, 'metrics-ledger.json');
-  const agg = runCli(['corpus', 'aggregate', codedPath, '--corpus', corpusPath, '--by', 'theme', '--cross', 'group', '--partition', '核心主题', '--out', ledgerPath]);
+  const agg = await runCli(['corpus', 'aggregate', codedPath, '--corpus', corpusPath, '--by', 'theme', '--cross', 'group', '--partition', '核心主题', '--out', ledgerPath]);
   assert.equal(agg.status, 0, agg.stderr);
   const aggJson = JSON.parse(agg.stdout);
   assert.equal(aggJson.partition_sum, 3);

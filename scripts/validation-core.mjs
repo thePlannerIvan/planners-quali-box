@@ -28,9 +28,56 @@ export function comparableText(value) {
 }
 
 const CJK_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
-const BRACKET_REDACTION_GLOBAL_RE = /\[[^\]]+\]|【(?:已脱敏|隐私|脱敏|省略|隐去)[^】]*】/g;
+const WORD_CHAR_RE = /[\p{L}\p{N}]/u;
+const ASCII_LETTER_RE = /^[a-z]$/;
+const ASCII_DIGIT_RE = /^[0-9]$/;
+const BRACKET_TOKEN_GLOBAL_RE = /\[[^\]]*\]|【[^】]*】/g;
+const QUOTE_PART_RE = /(\.{3,}|…+|\[[^\]]*\]|【[^】]*】)/g;
 const ANONYMOUS_ACTORS = new Set(['unknown', '匿名', '匿名用户', 'anonymous', 'n/a', '-', 'none', '未知']);
 const LAZY_COUNTER_NOTES = new Set(['无', '没有', '暂无', '未找到', '无反证', 'none', 'n/a', 'na', '-', 'null']);
+
+export const APPROVED_REDACTION_LABELS = new Set([
+  '已脱敏',
+  '隐私已隐藏',
+  '隐私已脱敏',
+  '脱敏',
+  '用户名',
+  '用户昵称',
+  '昵称',
+  '人名',
+  '姓名',
+  '品牌名',
+  '公司名',
+  '门店名',
+  '店铺名',
+  '地名',
+  '地址',
+  '联系方式',
+  '手机号',
+  '电话',
+  '微信号',
+  '邮箱',
+  '订单号',
+  '账号',
+  'ID已隐去',
+  '价格已隐去',
+  '金额已隐去',
+  '已隐去',
+  '已省略',
+  'REDACTED',
+]);
+
+export function isApprovedRedactionToken(token) {
+  const raw = String(token ?? '').normalize('NFKC');
+  let inner = null;
+  if (raw.startsWith('[') && raw.endsWith(']')) {
+    inner = raw.slice(1, -1);
+  } else if (raw.startsWith('【') && raw.endsWith('】')) {
+    inner = raw.slice(1, -1);
+  }
+  if (!inner) return false;
+  return APPROVED_REDACTION_LABELS.has(inner) || inner.toUpperCase() === 'REDACTED';
+}
 
 export function isShortQuoteRisk(text) {
   const withoutRedaction = String(text ?? '')
@@ -42,24 +89,260 @@ export function isShortQuoteRisk(text) {
   return compact.length < 8;
 }
 
-function excerptSegments(value, splitBracketTokens = true) {
-  const splitter = splitBracketTokens
-    ? /(?:\.{3,}|…+|\[[^\]]*\]|【(?:已脱敏|隐私|脱敏|省略|隐去)[^】]*】)/
-    : /(?:\.{3,}|…+)/;
-  return String(value ?? '')
-    .normalize('NFKC')
-    .split(splitter)
-    .map(comparableText)
-    .filter((part) => (CJK_RE.test(part) ? part.length >= 2 : part.length >= 4));
-}
-
 export function hasBracketRedaction(text, sourceRawText = null) {
-  const raw = String(text ?? '');
-  const matches = raw.match(BRACKET_REDACTION_GLOBAL_RE);
+  const raw = String(text ?? '').normalize('NFKC');
+  const matches = raw.match(BRACKET_TOKEN_GLOBAL_RE);
   if (!matches || matches.length === 0) return false;
   if (typeof sourceRawText !== 'string') return true;
-  const normSource = sourceRawText.normalize('NFKC');
-  return matches.some((token) => !normSource.includes(token.normalize('NFKC')));
+  const normSource = sourceRawText.normalize('NFKC').toLocaleLowerCase('en-US');
+  return matches.some((token) => !normSource.includes(token.toLocaleLowerCase('en-US')));
+}
+
+function buildSourceIndex(rawSource) {
+  const raw = String(rawSource ?? '').normalize('NFKC');
+  const rawLower = raw.toLocaleLowerCase('en-US');
+  const compChars = [];
+  const compRawPos = [];
+  let sawSep = false;
+  for (let i = 0; i < rawLower.length; ) {
+    const cp = rawLower.codePointAt(i);
+    const step = cp > 0xffff ? 2 : 1;
+    const ch = rawLower.slice(i, i + step);
+    if (WORD_CHAR_RE.test(ch)) {
+      if (compChars.length > 0 && sawSep) {
+        compChars.push(' ');
+        compRawPos.push(-1);
+      }
+      for (let u = 0; u < step; u += 1) {
+        compChars.push(rawLower[i + u]);
+        compRawPos.push(i + u);
+      }
+      sawSep = false;
+    } else {
+      sawSep = true;
+    }
+    i += step;
+  }
+  return {
+    raw,
+    rawLower,
+    compStr: compChars.join(''),
+    compRawPos,
+  };
+}
+
+function hasValidWordBoundary(compStr, pos, seg) {
+  const first = seg[0];
+  const last = seg[seg.length - 1];
+  if (pos > 0) {
+    const prev = compStr[pos - 1];
+    if (ASCII_LETTER_RE.test(first) && ASCII_LETTER_RE.test(prev)) return false;
+    if (ASCII_DIGIT_RE.test(first) && ASCII_DIGIT_RE.test(prev)) return false;
+  }
+  const endPos = pos + seg.length;
+  if (endPos < compStr.length) {
+    const next = compStr[endPos];
+    if (ASCII_LETTER_RE.test(last) && ASCII_LETTER_RE.test(next)) return false;
+    if (ASCII_DIGIT_RE.test(last) && ASCII_DIGIT_RE.test(next)) return false;
+  }
+  return true;
+}
+
+function findNextTextMatch(srcIdx, seg, fromRawIdx) {
+  if (!seg || !srcIdx.compStr) return null;
+  let startComp = -1;
+  for (let k = 0; k < srcIdx.compRawPos.length; k += 1) {
+    if (srcIdx.compRawPos[k] >= fromRawIdx) {
+      startComp = k;
+      break;
+    }
+  }
+  if (startComp < 0) return null;
+  let searchPos = startComp;
+  while (searchPos <= srcIdx.compStr.length - seg.length) {
+    const found = srcIdx.compStr.indexOf(seg, searchPos);
+    if (found < 0) return null;
+    if (hasValidWordBoundary(srcIdx.compStr, found, seg)) {
+      const rawStart = srcIdx.compRawPos[found];
+      const rawEnd = srcIdx.compRawPos[found + seg.length - 1] + 1;
+      return { rawStart, rawEnd, nextSearchRaw: rawStart + 1 };
+    }
+    searchPos = found + 1;
+  }
+  return null;
+}
+
+function skipNonWordSeparators(rawLower, fromIdx) {
+  let i = fromIdx;
+  while (i < rawLower.length) {
+    const cp = rawLower.codePointAt(i);
+    const step = cp > 0xffff ? 2 : 1;
+    const ch = rawLower.slice(i, i + step);
+    if (WORD_CHAR_RE.test(ch) || ch === '[' || ch === ']' || ch === '【' || ch === '】') {
+      return i;
+    }
+    i += step;
+  }
+  return i;
+}
+
+function matchContiguousChunk(srcIdx, pieces, minRawCursor) {
+  if (!pieces.length) return null;
+  const first = pieces[0];
+  let searchRaw = minRawCursor;
+
+  while (searchRaw < srcIdx.rawLower.length) {
+    let headStart = -1;
+    let headEnd = -1;
+    let nextTry = -1;
+
+    if (first.kind === 'text') {
+      const m = findNextTextMatch(srcIdx, first.seg, searchRaw);
+      if (!m) return null;
+      headStart = m.rawStart;
+      headEnd = m.rawEnd;
+      nextTry = m.nextSearchRaw;
+    } else {
+      const idx = srcIdx.rawLower.indexOf(first.rawLower, searchRaw);
+      if (idx < 0) return null;
+      headStart = idx;
+      headEnd = idx + first.rawLower.length;
+      nextTry = idx + 1;
+    }
+
+    let curRaw = headEnd;
+    let ok = true;
+    for (let p = 1; p < pieces.length; p += 1) {
+      const piece = pieces[p];
+      const nextPos = skipNonWordSeparators(srcIdx.rawLower, curRaw);
+      if (piece.kind === 'bracket') {
+        if (!srcIdx.rawLower.startsWith(piece.rawLower, nextPos)) {
+          ok = false;
+          break;
+        }
+        curRaw = nextPos + piece.rawLower.length;
+      } else {
+        const m = findNextTextMatch(srcIdx, piece.seg, nextPos);
+        if (!m || m.rawStart !== nextPos) {
+          ok = false;
+          break;
+        }
+        curRaw = m.rawEnd;
+      }
+    }
+
+    if (ok) {
+      return { rawStart: headStart, rawEnd: curRaw };
+    }
+    searchRaw = nextTry;
+  }
+  return null;
+}
+
+function evaluateTokenSequence(srcIdx, tokens) {
+  const chunks = [];
+  let currentPieces = [];
+  let pendingRedactionGap = false;
+  let usedRedaction = false;
+  let hasAnyLiteral = false;
+
+  for (const tok of tokens) {
+    if (tok.kind === 'gap') {
+      if (currentPieces.length > 0) {
+        chunks.push({ pieces: currentPieces, precededByRedaction: pendingRedactionGap });
+        currentPieces = [];
+        pendingRedactionGap = false;
+      }
+      if (tok.isRedaction) {
+        usedRedaction = true;
+        pendingRedactionGap = true;
+      }
+    } else {
+      currentPieces.push(tok);
+      hasAnyLiteral = true;
+    }
+  }
+  if (currentPieces.length > 0) {
+    chunks.push({ pieces: currentPieces, precededByRedaction: pendingRedactionGap });
+  }
+  if (!hasAnyLiteral || chunks.length === 0) {
+    return { traceable: false, usedRedaction };
+  }
+
+  let cursor = 0;
+  for (let i = 0; i < chunks.length; i += 1) {
+    const chunk = chunks[i];
+    const minStart = (i > 0 && chunk.precededByRedaction) ? cursor + 1 : cursor;
+    const matched = matchContiguousChunk(srcIdx, chunk.pieces, minStart);
+    if (!matched) {
+      return { traceable: false, usedRedaction };
+    }
+    cursor = matched.rawEnd;
+  }
+  return { traceable: true, usedRedaction };
+}
+
+function traceQuoteAgainstSource(quoteText, sourceRawText) {
+  const normQuote = String(quoteText ?? '').normalize('NFKC');
+  const srcIdx = buildSourceIndex(sourceRawText);
+  if (!srcIdx.rawLower.trim() || !normQuote.trim()) {
+    return { traceable: false, usedRedaction: false, unapprovedTokens: [] };
+  }
+
+  const rawParts = normQuote.split(QUOTE_PART_RE).filter((part) => part !== '');
+  const unapprovedTokens = [];
+  const primaryTokens = [];
+  const fallbackTokens = [];
+  let hasAmbiguousApproved = false;
+
+  for (const part of rawParts) {
+    if (/^(?:\.{3,}|…+)$/.test(part)) {
+      primaryTokens.push({ kind: 'gap', isRedaction: false });
+      fallbackTokens.push({ kind: 'gap', isRedaction: false });
+      continue;
+    }
+    if (/^(?:\[[^\]]*\]|【[^】]*】)$/.test(part)) {
+      const partLower = part.toLocaleLowerCase('en-US');
+      const inSource = srcIdx.rawLower.includes(partLower);
+      const approved = isApprovedRedactionToken(part);
+      if (!inSource && !approved) {
+        unapprovedTokens.push(part);
+        continue;
+      }
+      if (!inSource && approved) {
+        primaryTokens.push({ kind: 'gap', isRedaction: true, token: part });
+        fallbackTokens.push({ kind: 'gap', isRedaction: true, token: part });
+      } else if (inSource && !approved) {
+        primaryTokens.push({ kind: 'bracket', rawLower: partLower, token: part });
+        fallbackTokens.push({ kind: 'bracket', rawLower: partLower, token: part });
+      } else {
+        // Exists in source AND is in redaction whitelist: prefer verbatim literal match, fallback to redaction
+        hasAmbiguousApproved = true;
+        primaryTokens.push({ kind: 'bracket', rawLower: partLower, token: part });
+        fallbackTokens.push({ kind: 'gap', isRedaction: true, token: part });
+      }
+      continue;
+    }
+    const seg = comparableText(part);
+    if (seg.length > 0) {
+      primaryTokens.push({ kind: 'text', seg });
+      fallbackTokens.push({ kind: 'text', seg });
+    }
+  }
+
+  if (unapprovedTokens.length > 0) {
+    return { traceable: false, usedRedaction: false, unapprovedTokens };
+  }
+
+  const primaryRes = evaluateTokenSequence(srcIdx, primaryTokens);
+  if (primaryRes.traceable) {
+    return { ...primaryRes, unapprovedTokens: [] };
+  }
+  if (hasAmbiguousApproved) {
+    const fallbackRes = evaluateTokenSequence(srcIdx, fallbackTokens);
+    return { ...fallbackRes, unapprovedTokens: [] };
+  }
+  return { ...primaryRes, unapprovedTokens: [] };
 }
 
 export function validateEvidenceAgainstCorpus(evidence, corpus) {
@@ -84,7 +367,7 @@ export function validateEvidenceAgainstCorpus(evidence, corpus) {
 
   for (const [index, item] of entries.entries()) {
     const at = `evidence[${index}](${item?.evidence_id ?? 'unknown'})`;
-    const recordKey = item?.record_id;
+    const recordKey = typeof item?.record_id === 'string' ? item.record_id.trim() : '';
     const source = corpusById.get(recordKey);
     if (!source) {
       errors.push({
@@ -112,38 +395,26 @@ export function validateEvidenceAgainstCorpus(evidence, corpus) {
       });
     }
 
-    const introducedRedaction = hasBracketRedaction(item.text, source.text);
-    if (introducedRedaction && (typeof item.redaction_note !== 'string' || !item.redaction_note.trim())) {
+    const trace = traceQuoteAgainstSource(item.text, source.text);
+    if (trace.unapprovedTokens.length > 0) {
+      errors.push({
+        code: 'unapproved_redaction_token',
+        message: `${at} 引文包含原语料不存在且不在脱敏白名单内的方括号内容：${trace.unapprovedTokens.join('、')}；请删除引号内自由解释/编造内容，或改用标准脱敏占位词（如 [已脱敏]/[人名]/[品牌名]/[手机号]）并附 redaction_note`,
+      });
+    } else if (trace.usedRedaction && (typeof item.redaction_note !== 'string' || !item.redaction_note.trim())) {
       errors.push({
         code: 'redaction_note_required',
         message: `${at} 使用了方括号脱敏标记但缺少非空 redaction_note 声明`,
       });
     }
 
-    const sourceText = comparableText(source.text);
-    const evidenceText = comparableText(item.text);
-    let traceable = false;
-    if (sourceText && evidenceText && !introducedRedaction && sourceText.includes(evidenceText)) {
-      traceable = true;
-    } else if (sourceText) {
-      const segments = excerptSegments(item.text, introducedRedaction);
-      let cursor = 0;
-      traceable = segments.length > 0;
-      for (const segment of segments) {
-        const found = sourceText.indexOf(segment, cursor);
-        if (found < 0) {
-          traceable = false;
-          break;
-        }
-        cursor = found + segment.length;
+    if (!trace.traceable) {
+      if (trace.unapprovedTokens.length === 0) {
+        errors.push({
+          code: 'quote_not_traceable',
+          message: `${at} text 无法按顺序逐字回溯至 normalized-corpus.jsonl（record_id=${recordKey}）；须使用原文连续片段并在隐私脱敏时附 redaction_note`,
+        });
       }
-    }
-
-    if (!traceable) {
-      errors.push({
-        code: 'quote_not_traceable',
-        message: `${at} text 无法按顺序逐字回溯至 normalized-corpus.jsonl（record_id=${recordKey}）；须使用原文连续片段并在隐私脱敏时附 redaction_note`,
-      });
     } else if (isShortQuoteRisk(item.text)) {
       warnings.push({
         code: 'short_quote_truncation_risk',
@@ -161,7 +432,8 @@ export function validateEvidenceAgainstCorpus(evidence, corpus) {
 }
 
 function resolveThreadAndContext(ev, corpusById) {
-  const corpusRec = corpusById?.get(ev.record_id);
+  const recKey = typeof ev?.record_id === 'string' ? ev.record_id.trim() : '';
+  const corpusRec = corpusById?.get(recKey);
   const th = ev.thread_id ?? corpusRec?.thread_id ?? null;
   const threadId = th && String(th).trim() ? String(th).trim() : null;
   const ctx = String(ev.context || corpusRec?.context || '').trim();
@@ -343,14 +615,14 @@ export function validateEvidenceAndClaims(evidence, ledger, { corpusById = null,
     if (claim?.status === 'approved') {
       const supportEntries = supportIds.map((id) => evidenceById.get(id)).filter(Boolean);
 
-      // 1. Hard-block provenance: "summary" backing an approved claim
+      // 1. Hard-block provenance: "unverified_summary" (or legacy 2.1.0 "summary") backing an approved claim
       if (sourceById) {
         for (const ev of supportEntries) {
           const src = sourceById.get(ev.source_id);
-          if (src?.provenance === 'summary') {
+          if (src?.provenance === 'unverified_summary' || src?.provenance === 'summary') {
             errors.push({
               code: 'summary_source_backing_approved_claim',
-              message: `${at} 为 approved 主张，但支持证据 ${ev.evidence_id} 来自 provenance="summary" 来源 (${ev.source_id})；二次摘要禁止作为正式结论依据`,
+              message: `${at} 为 approved 主张，但支持证据 ${ev.evidence_id} 来自 provenance="${src.provenance}" 来源 (${ev.source_id})；无原件摘要禁止作为正式结论依据`,
             });
           }
         }
@@ -385,7 +657,7 @@ export function validateEvidenceAndClaims(evidence, ledger, { corpusById = null,
             message: `${at} approved 主张至少需要 2 条独立 support_ids（或声明 single_source_downgrade=true 且 confidence="低"）`,
           });
         } else if (supportEntries.length === supportIds.length) {
-          const distinctRecords = new Set(supportEntries.map((ev) => ev.record_id));
+          const distinctRecords = new Set(supportEntries.map((ev) => String(ev.record_id ?? '').trim()));
           if (distinctRecords.size < 2) {
             errors.push({
               code: 'same_record_support',
@@ -410,15 +682,24 @@ export function validateEvidenceAndClaims(evidence, ledger, { corpusById = null,
   };
 }
 
-function parseScalarNumberToken(token) {
-  const s = String(token ?? '').replace(/[,，\s]/g, '');
-  const m = s.match(/([+-]?\d+(?:\.\d+)?)(亿|万|千|w|k)?/i);
-  if (!m) return null;
-  const base = Number.parseFloat(m[1]);
-  if (!Number.isFinite(base)) return null;
-  const unit = (m[2] ?? '').toLowerCase();
-  const mult = unit === '亿' ? 1e8 : (unit === '万' || unit === 'w') ? 1e4 : (unit === '千' || unit === 'k') ? 1e3 : 1;
-  return base * mult;
+function parseScalarNumberTokens(token) {
+  const scrubbed = String(token ?? '')
+    .replace(/\d{4}[-/.年]\d{1,2}(?:[-/.月]\d{1,2}日?)?/g, ' ')
+    .replace(/[,，]/g, '');
+  const values = [];
+  for (const m of scrubbed.matchAll(/(?<![A-Za-z_\d.])([+-]?\d+(?:\.\d+)?)(亿|万|千|(?:w|k)(?![A-Za-z]))?(?![\d.])/gi)) {
+    // Only keep leading +/- if not immediately attached to a preceding digit/range separator
+    let numStr = m[1];
+    if ((numStr.startsWith('+') || numStr.startsWith('-')) && m.index > 0 && /[\d]/.test(scrubbed[m.index - 1])) {
+      numStr = numStr.slice(1);
+    }
+    const base = Number.parseFloat(numStr);
+    if (!Number.isFinite(base)) continue;
+    const unit = (m[2] ?? '').toLowerCase();
+    const mult = unit === '亿' ? 1e8 : (unit === '万' || unit === 'w') ? 1e4 : (unit === '千' || unit === 'k') ? 1e3 : 1;
+    values.push(base * mult);
+  }
+  return values;
 }
 
 export function validateMetrics(value) {
@@ -463,10 +744,9 @@ export function validateMetrics(value) {
         errors.push({ code: 'metric_scalar_denominator_note_required', message: `${at} scalar 指标必须提供非空 denominator_note` });
       }
       if (typeof metric?.value === 'number' && Number.isFinite(metric.value) && Array.isArray(metric?.report_tokens)) {
+        const tol = Math.max(1e-9, Math.abs(metric.value) * 0.005);
         for (const tok of metric.report_tokens) {
-          const parsedVal = parseScalarNumberToken(tok);
-          if (parsedVal !== null) {
-            const tol = Math.max(0.05, Math.abs(metric.value) * 0.005);
+          for (const parsedVal of parseScalarNumberTokens(tok)) {
             if (Math.abs(parsedVal - metric.value) > tol) {
               errors.push({
                 code: 'metric_scalar_mismatch',
@@ -486,12 +766,12 @@ export function validateMetrics(value) {
         && Number.isFinite(metric.numerator) && Number.isFinite(metric.denominator)) {
         if (metric.denominator <= 0) {
           errors.push({ code: 'metric_denominator_non_positive', message: `${at} denominator 必须大于 0` });
-        } else if (metric.numerator < 0 || metric.numerator > metric.denominator) {
+        } else if (metric.numerator < -1e-9 || metric.numerator > metric.denominator + Math.max(1e-9, Math.abs(metric.denominator) * 1e-9)) {
           errors.push({ code: 'metric_numerator_out_of_range', message: `${at} numerator (${metric.numerator}) 必须位于 0 与 denominator (${metric.denominator}) 之间` });
         } else {
           const exactPct = (metric.numerator / metric.denominator) * 100;
           if (metric.percentage !== undefined) {
-            if (typeof metric.percentage !== 'number' || !Number.isFinite(metric.percentage) || Math.abs(metric.percentage - exactPct) > 0.15) {
+            if (typeof metric.percentage !== 'number' || !Number.isFinite(metric.percentage) || Math.abs(metric.percentage - exactPct) > 0.15 + 1e-9) {
               errors.push({
                 code: 'metric_percentage_mismatch',
                 message: `${at} percentage=${metric.percentage} 与 ${metric.numerator}/${metric.denominator} 精确值 ${exactPct.toFixed(2)}% 偏差超过 0.15%`,
@@ -502,7 +782,7 @@ export function validateMetrics(value) {
             const pctMatches = [...String(tok).matchAll(/(\d+(?:\.\d+)?)\s*[%％]/g)];
             for (const pm of pctMatches) {
               const tokPct = Number.parseFloat(pm[1]);
-              if (Number.isFinite(tokPct) && Math.abs(tokPct - exactPct) > 0.15) {
+              if (Number.isFinite(tokPct) && Math.abs(tokPct - exactPct) > 0.15 + 1e-9) {
                 errors.push({
                   code: 'metric_percentage_mismatch',
                   message: `${at} report_tokens "${tok}" 百分比 ${tokPct}% 与 ${metric.numerator}/${metric.denominator} (${exactPct.toFixed(2)}%) 不一致`,
@@ -534,13 +814,14 @@ export function validateMetrics(value) {
   }
 
   for (const [partitionId, group] of partitions) {
-    const denominators = new Set(group.map((item) => item.denominator));
-    if (denominators.size !== 1) {
+    const denominator = group[0].denominator;
+    const denomTol = Math.max(1e-9, Math.abs(denominator) * 1e-9);
+    const sameDenominator = group.every((item) => Math.abs(item.denominator - denominator) <= denomTol);
+    if (!sameDenominator) {
       errors.push({ code: 'partition_denominator_mismatch', message: `partition ${partitionId} 使用了不一致的 denominator` });
     } else {
-      const denominator = group[0].denominator;
       const total = group.reduce((sum, item) => sum + item.numerator, 0);
-      if (total !== denominator) {
+      if (Math.abs(total - denominator) > denomTol) {
         errors.push({
           code: 'partition_sum_mismatch',
           message: `partition ${partitionId} 分子合计 ${total}，期望等于分母 ${denominator}；分类必须互斥或移除 partition_id`,

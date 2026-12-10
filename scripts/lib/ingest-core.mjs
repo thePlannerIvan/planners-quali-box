@@ -1,4 +1,9 @@
 /**
+ * ADR-0019 Sibling Sync Pair [delimited-parser]:
+ *   - 01-data-analysis/planners-quali-box/scripts/lib/ingest-core.mjs (parseDelimited)
+ *   - 01-data-analysis/planners-quanti-box/scripts/lib/data.mjs (parseDelimitedRaw / parseDelimited)
+ * Cross-repo parity test: _maintenance/test_shared_primitives_parity.mjs
+ *
  * planners-quali-box 入库深模块（ingest-core）。
  *
  * 职责：
@@ -14,12 +19,12 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { cliFail, isBlank, parseStrictArgs, strFlag } from './cli-args.mjs';
-import { moduleScript } from './planners-modules.mjs';
+import { invokeFactCheck, resolveFactCheckCli } from './fact-check-client.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const READ_EXCEL_PY = path.join(HERE, 'read_excel.py');
 
-export const VALID_PROVENANCE = new Set(['primary', 'secondary', 'press', 'summary']);
+export const VALID_PROVENANCE = new Set(['source', 'unverified_summary']);
 export const VALID_COVERAGE = new Set(['full', 'partial', 'sampled', 'excluded', 'unread']);
 export const VALID_IDENTITY_STATUS = new Set(['verified', 'inferred', 'unknown']);
 export const SAFE_SOURCE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
@@ -30,15 +35,15 @@ export const INGEST_HELP = `用法：
 
 将 CSV / TSV / JSON / JSONL / Excel(.xlsx/.xls) 原始语料按逻辑记录规范化为
 normalized-corpus.jsonl（稳定 record_id 与文件级 source_id 分离），并经
-planners-fact-check 批量写入与盖章 source-index.json（source-index/2.1.0）。
+planners-fact-check 批量写入与盖章 source-index.json（source-index/3.0.0）。
 
 选项：
-  --provenance <primary|secondary|press|summary>  缺省来源等级（数据集未逐条声明时生效；绝不静默默认 primary）
-  --read-scope <str>                              缺省已读范围（partial/sampled 数据集未在配置中逐条声明时生效）
-  --gap-scope <str>                               缺省未读缺口范围（写入 blind_spots[].gap_scope，与 --read-scope 严格分离）
-  --reason <str>                                  缺省未读全/未读/排除原因
-  --impact <str>                                  缺省信息不全影响说明
-  --strict-files                                  校验来源台账时缺失源文件视为硬错误
+  --provenance <source|unverified_summary>  缺省来源等级（数据集未逐条声明时生效；绝不静默默认 source）
+  --read-scope <str>                        缺省已读范围（partial/sampled 数据集未在配置中逐条声明时生效）
+  --gap-scope <str>                         缺省未读缺口范围（写入 blind_spots[].gap_scope，与 --read-scope 严格分离）
+  --reason <str>                            缺省未读全/未读/排除原因
+  --impact <str>                            缺省信息不全影响说明
+  --strict-files                            校验来源台账时缺失源文件视为硬错误
 `;
 
 export function isValidSourceId(id) {
@@ -68,6 +73,7 @@ export function parseDelimited(text, delimiter) {
   let row = [];
   let field = '';
   let quoted = false;
+  let quoteStartRow = 1;
 
   for (let i = 0; i < text.length; i += 1) {
     const ch = text[i];
@@ -84,11 +90,18 @@ export function parseDelimited(text, delimiter) {
       }
     } else if (ch === '"' && field.length === 0) {
       quoted = true;
+      quoteStartRow = rows.length + 1;
     } else if (ch === delimiter) {
       row.push(field);
       field = '';
+    } else if (ch === '\r') {
+      if (text[i + 1] === '\n') i += 1;
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = '';
     } else if (ch === '\n') {
-      row.push(field.endsWith('\r') ? field.slice(0, -1) : field);
+      row.push(field);
       rows.push(row);
       row = [];
       field = '';
@@ -96,13 +109,26 @@ export function parseDelimited(text, delimiter) {
       field += ch;
     }
   }
+  if (quoted) {
+    cliFail(`CSV/TSV 语法错误：第 ${quoteStartRow} 逻辑行起存在未闭合引号（拒绝静默吞并后续记录）`, 1);
+  }
   if (field.length > 0 || row.length > 0) {
-    row.push(field.endsWith('\r') ? field.slice(0, -1) : field);
+    row.push(field);
     rows.push(row);
   }
   if (rows.length === 0) return { records: [], physicalLines };
 
   const headers = rows[0].map((value, index) => (index === 0 ? value.replace(/^\uFEFF/, '') : value));
+  const seenHeaders = new Set();
+  const duplicateHeaders = [];
+  for (const h of headers) {
+    if (seenHeaders.has(h)) duplicateHeaders.push(h || '(空表头)');
+    else seenHeaders.add(h);
+  }
+  if (duplicateHeaders.length > 0) {
+    cliFail(`CSV/TSV 存在重名表头列（拒绝静默覆盖）：${[...new Set(duplicateHeaders)].join(', ')}`, 1);
+  }
+
   const records = [];
   for (let r = 1; r < rows.length; r += 1) {
     const values = rows[r];
@@ -151,7 +177,7 @@ export function expandJson(value, expression) {
 }
 
 function parseJsonl(text, recordPath) {
-  const lines = text.split(/\r?\n/);
+  const lines = text.split(/\r\n|\n|\r/);
   const physicalLines = lines.length;
   const expanded = [];
   for (let i = 0; i < lines.length; i += 1) {
@@ -319,11 +345,10 @@ function findDeclaredBlindSpot(declaredBlindSpots, { sourceId, originPath, absPa
   ));
 }
 
-function runFactCheckLedger(factCheckCli, args, { input = undefined } = {}) {
-  const res = spawnSync(process.execPath, [factCheckCli, 'ledger', ...args], {
-    encoding: 'utf8',
-    input,
-    maxBuffer: 16 * 1024 * 1024,
+async function runFactCheckLedger(factCheckCli, args, { input = undefined } = {}) {
+  const res = await invokeFactCheck(['ledger', ...args], {
+    cliPath: factCheckCli,
+    stdin: input,
   });
   if (res.status !== 0) {
     const detail = (res.stderr || res.stdout || '').trim();
@@ -346,7 +371,7 @@ export async function runIngestCommand(argv) {
 
   const cliProvenance = strFlag(parsed.flags, '--provenance');
   if (cliProvenance !== undefined && !VALID_PROVENANCE.has(cliProvenance)) {
-    cliFail(`非法 --provenance "${cliProvenance}"；必须是 primary | secondary | press | summary`, 1);
+    cliFail(`非法 --provenance "${cliProvenance}"；原始语料入库仅允许 source | unverified_summary（verified_derived 仅由 quali check 门禁签发）`, 1);
   }
   const cliReadScope = strFlag(parsed.flags, '--read-scope');
   const cliGapScope = strFlag(parsed.flags, '--gap-scope');
@@ -365,7 +390,7 @@ export async function runIngestCommand(argv) {
     cliFail(`语料配置文件不是合法 JSON：${err.message}`, 1);
   }
   if (config.provenance !== undefined && config.provenance !== null && !VALID_PROVENANCE.has(config.provenance)) {
-    cliFail(`非法 config.provenance "${config.provenance}"；必须是 primary | secondary | press | summary`, 1);
+    cliFail(`非法 config.provenance "${config.provenance}"；原始语料入库仅允许 source | unverified_summary（verified_derived 仅由 quali check 门禁签发）`, 1);
   }
   if (!Array.isArray(config.datasets) || config.datasets.length === 0) {
     cliFail('corpus-config.json 必须包含非空 datasets 数组', 1);
@@ -408,10 +433,10 @@ export async function runIngestCommand(argv) {
     const rawProvenance = dataset.provenance ?? config.provenance ?? cliProvenance;
     if (rawProvenance !== undefined && rawProvenance !== null) {
       if (!VALID_PROVENANCE.has(rawProvenance)) {
-        cliFail(`数据集 ${sourceId} 的 provenance "${rawProvenance}" 非法；必须是 primary | secondary | press | summary`, 1);
+        cliFail(`数据集 ${sourceId} 的 provenance "${rawProvenance}" 非法；原始语料入库仅允许 source | unverified_summary（verified_derived 仅由 quali check 门禁签发）`, 1);
       }
     } else if (!skipped) {
-      cliFail(`数据集 ${sourceId} 缺少 provenance（primary|secondary|press|summary）；请在配置中声明或传入 --provenance，绝不静默默认 primary`, 1);
+      cliFail(`数据集 ${sourceId} 缺少 provenance（source|unverified_summary）；请在配置中声明或传入 --provenance，绝不静默默认 source`, 1);
     }
 
     if (dataset.identity_status !== undefined && !VALID_IDENTITY_STATUS.has(dataset.identity_status)) {
@@ -721,17 +746,17 @@ export async function runIngestCommand(argv) {
   fs.writeFileSync(corpusFile, corpusContent, 'utf8');
   const corpusSha256 = sha256Buffer(Buffer.from(corpusContent, 'utf8'));
 
-  const factCheckCli = moduleScript('planners-fact-check', 'scripts/fact-check.mjs');
+  const factCheckCli = resolveFactCheckCli();
   const indexPath = path.join(outputDir, 'source-index.json');
   const relSourceRoot = toPosixRelative(outputDir, cwd);
 
-  runFactCheckLedger(factCheckCli, ['init', indexPath, '--source-root', relSourceRoot]);
+  await runFactCheckLedger(factCheckCli, ['init', indexPath, '--source-root', relSourceRoot]);
 
   const registerArgs = ['register-batch', indexPath];
   if (extraGlobalBlindSpots.length === 0) registerArgs.push('--stamp');
   if (strictFiles) registerArgs.push('--strict-files');
 
-  runFactCheckLedger(factCheckCli, registerArgs, { input: JSON.stringify(batchEntries) });
+  await runFactCheckLedger(factCheckCli, registerArgs, { input: JSON.stringify(batchEntries) });
 
   if (extraGlobalBlindSpots.length > 0) {
     for (const spot of extraGlobalBlindSpots) {
@@ -742,11 +767,11 @@ export async function runIngestCommand(argv) {
         '--reason', spot.reason,
         '--impact', spot.impact,
       ];
-      runFactCheckLedger(factCheckCli, bsArgs);
+      await runFactCheckLedger(factCheckCli, bsArgs);
     }
     const stampArgs = ['stamp', indexPath];
     if (strictFiles) stampArgs.push('--strict-files');
-    runFactCheckLedger(factCheckCli, stampArgs);
+    await runFactCheckLedger(factCheckCli, stampArgs);
   }
 
   const finalIndex = JSON.parse(fs.readFileSync(indexPath, 'utf8'));

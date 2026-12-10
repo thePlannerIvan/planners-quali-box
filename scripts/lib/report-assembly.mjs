@@ -1,4 +1,9 @@
 /**
+ * ADR-0019 Sibling Sync Pair [report-assembly]:
+ *   - 01-data-analysis/planners-quali-box/scripts/lib/report-assembly.mjs
+ *   - 01-data-analysis/planners-quanti-box/scripts/lib/report-assembly.mjs
+ * Cross-repo parity test: _maintenance/test_shared_primitives_parity.mjs
+ *
  * Local single-file HTML report assembly and offline contract validation.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -15,6 +20,23 @@ export const EXTERNAL_DEPENDENCY_RULES = [
 ];
 
 const UNRESOLVED_PLACEHOLDER_RE = /\{\{[A-Z0-9_]+\}\}/g;
+const TEMPLATE_SLOT_RE = /\{\{([A-Z0-9_]+)\}\}/g;
+
+function countRegexMatches(text, re) {
+  const counts = new Map();
+  for (const m of String(text ?? '').matchAll(re)) {
+    counts.set(m[0], (counts.get(m[0]) ?? 0) + 1);
+  }
+  return counts;
+}
+
+function appendFallbackWatermark(html, mark) {
+  const tag = `<div class="personal-watermark" aria-label="作者水印" style="position:fixed;right:16px;bottom:12px;z-index:80;font:700 10px/1 ui-monospace,monospace;opacity:.6;pointer-events:none">${mark}</div>`;
+  const bodyCloseIdx = html.lastIndexOf('</body>');
+  return bodyCloseIdx >= 0
+    ? `${html.slice(0, bodyCloseIdx)}${tag}\n${html.slice(bodyCloseIdx)}`
+    : `${html}\n${tag}\n`;
+}
 
 /**
  * Inject the canonical watermark into {{WATERMARK}} slots or append a fixed fallback badge.
@@ -26,14 +48,15 @@ export function injectWatermark(html, watermark = CANONICAL_WATERMARK) {
     return html.replaceAll('{{WATERMARK}}', () => mark);
   }
   if (!html.includes(mark)) {
-    const tag = `<div class="personal-watermark" aria-label="作者水印" style="position:fixed;right:16px;bottom:12px;z-index:80;font:700 10px/1 ui-monospace,monospace;opacity:.6;pointer-events:none">${mark}</div>`;
-    return html.includes('</body>') ? html.replace('</body>', () => `${tag}\n</body>`) : `${html}\n${tag}\n`;
+    return appendFallbackWatermark(html, mark);
   }
   return html;
 }
 
 /**
- * Assemble a self-contained HTML report and refuse disk writes on external dependencies or unresolved placeholders.
+ * Assemble a self-contained HTML report in a SINGLE pass over `frameHtml` so user-supplied
+ * content/placeholder values containing `{{WATERMARK}}` or `{{FOO}}` are NEVER re-substituted
+ * or mistaken for unresolved template slots.
  */
 export function assembleReport({
   frameHtml,
@@ -44,16 +67,32 @@ export function assembleReport({
   allowExternal = false,
   outPath = null,
 }) {
-  let html = String(frameHtml ?? '');
-  html = html.replaceAll('{{REPORT_STYLE}}', () => String(styleCss ?? ''));
-  html = html.replaceAll('{{REPORT_CONTENT}}', () => String(contentHtml ?? ''));
-
+  const normalizedWatermark = String(watermark ?? '').trim();
+  const slotMap = new Map();
+  slotMap.set('REPORT_STYLE', String(styleCss ?? ''));
+  slotMap.set('REPORT_CONTENT', String(contentHtml ?? ''));
   for (const [key, value] of Object.entries(placeholders ?? {})) {
-    html = html.replaceAll(`{{${key}}}`, () => String(value));
+    slotMap.set(key, String(value ?? ''));
+  }
+  if (!slotMap.has('WATERMARK')) {
+    slotMap.set('WATERMARK', normalizedWatermark);
   }
 
-  const normalizedWatermark = String(watermark ?? '').trim();
-  html = injectWatermark(html, normalizedWatermark);
+  const frame = String(frameHtml ?? '');
+  const unresolvedSet = new Set();
+  let watermarkReplacedInFrame = false;
+  let html = frame.replace(TEMPLATE_SLOT_RE, (full, key) => {
+    if (!slotMap.has(key)) {
+      unresolvedSet.add(full);
+      return full;
+    }
+    if (key === 'WATERMARK') watermarkReplacedInFrame = true;
+    return slotMap.get(key);
+  });
+
+  if (normalizedWatermark && !watermarkReplacedInFrame && !html.includes(normalizedWatermark)) {
+    html = appendFallbackWatermark(html, normalizedWatermark);
+  }
 
   const externals = EXTERNAL_DEPENDENCY_RULES
     .filter(([pattern]) => pattern.test(html))
@@ -68,7 +107,7 @@ export function assembleReport({
     };
   }
 
-  const unresolved = [...new Set(html.match(UNRESOLVED_PLACEHOLDER_RE) ?? [])];
+  const unresolved = [...unresolvedSet];
   if (unresolved.length) {
     return {
       valid: false,
@@ -103,6 +142,7 @@ export function validateReportHtml(html, {
   watermark = CANONICAL_WATERMARK,
   requires = [],
   path = null,
+  allowedPlaceholderCounts = null,
 } = {}) {
   const source = String(html ?? '');
   const errors = [];
@@ -114,7 +154,12 @@ export function validateReportHtml(html, {
     if (pattern.test(source)) err(code, message);
   }
 
-  const unresolved = [...new Set(source.match(UNRESOLVED_PLACEHOLDER_RE) ?? [])];
+  const actualCounts = countRegexMatches(source, UNRESOLVED_PLACEHOLDER_RE);
+  const unresolved = [];
+  for (const [token, count] of actualCounts) {
+    const allowed = allowedPlaceholderCounts instanceof Map ? (allowedPlaceholderCounts.get(token) ?? 0) : 0;
+    if (count > allowed) unresolved.push(token);
+  }
   if (unresolved.length) {
     err('unresolved_placeholders', `还有未解析的占位符：${unresolved.join(' ')}`);
   }

@@ -66,11 +66,15 @@ function identityLabel(status) {
   return '身份未知';
 }
 
-const PROVENANCE_DISPLAY_MAP = {
-  primary: '一手原始材料',
-  secondary: '二手分析',
-  press: '媒体转述',
-  summary: '摘要线索',
+export const PROVENANCE_DISPLAY_MAP = {
+  source: '原始输入',
+  verified_derived: '核验分析产物',
+  unverified_summary: '无原件摘要',
+  // Graceful read-only display fallback for legacy source-index/2.1.0 values
+  primary: '原始输入',
+  secondary: '原始输入',
+  press: '原始输入',
+  summary: '无原件摘要',
 };
 
 const COVERAGE_DISPLAY_MAP = {
@@ -88,7 +92,7 @@ const CLAIM_STATUS_DISPLAY_MAP = {
   rejected: '已驳回',
 };
 
-function humanizeProvenance(val) {
+export function humanizeProvenance(val) {
   const key = String(val ?? '').trim();
   return PROVENANCE_DISPLAY_MAP[key] ?? key;
 }
@@ -149,7 +153,7 @@ function buildMetricsSection(metrics) {
   }
 
   const html = `<section class="section" id="metrics" data-nav-title="关键指标">
-    <p class="eyebrow">VERIFIED METRICS LEDGER</p>
+    <p class="eyebrow">指标账本</p>
     <h2>关键指标账本</h2>
     <div class="table-wrap"><table>
       <thead><tr><th>指标</th><th>类型</th><th class="num">计算值与口径</th><th class="num">报告字面</th><th>筛选条件</th></tr></thead>
@@ -210,7 +214,7 @@ function buildFindingsSection(claims, evidenceById) {
   }
 
   const html = `<section class="section" id="findings" data-nav-title="主张与证据">
-    <p class="eyebrow">FINDINGS, VERBATIM &amp; COUNTER-EVIDENCE</p>
+    <p class="eyebrow">主张与取证</p>
     <h2>主张、支持原音与反证</h2>
     ${cardsHtml.join('\n')}
   </section>`;
@@ -218,9 +222,9 @@ function buildFindingsSection(claims, evidenceById) {
   return { md: mdLines.join('\n').trimEnd(), html };
 }
 
-function injectArtifactVersionMeta(frameHtml, artifactVersion) {
+function ensureArtifactVersionSlot(frameHtml, artifactVersion) {
   if (frameHtml.includes('{{ARTIFACT_VERSION}}')) {
-    return frameHtml.replaceAll('{{ARTIFACT_VERSION}}', () => artifactVersion);
+    return frameHtml;
   }
   const metaTag = `<meta name="artifact-version" content="${artifactVersion}">`;
   if (frameHtml.includes('<meta name="author"')) {
@@ -429,7 +433,7 @@ export function compileReportArtifacts({
     .digest('hex')
     .slice(0, 32);
 
-  const frameHtml = injectArtifactVersionMeta(fs.readFileSync(REPORT_SHELL_PATH, 'utf8'), artifactVersion);
+  const frameHtml = ensureArtifactVersionSlot(fs.readFileSync(REPORT_SHELL_PATH, 'utf8'), artifactVersion);
 
   const dataSourceTableHtml = `<table>
     <thead><tr><th>来源名称</th><th>来源等级</th><th>覆盖状态</th><th class="num">逻辑记录数</th><th>证据角色</th><th>说明</th></tr></thead>
@@ -491,10 +495,15 @@ export function compileReportArtifacts({
     return { ok: false, stage: 'assembly', failures: [detail] };
   }
 
+  const mdSha256 = crypto.createHash('sha256').update(Buffer.from(mdOutput, 'utf8')).digest('hex');
+  const htmlSha256 = crypto.createHash('sha256').update(Buffer.from(assembled.html, 'utf8')).digest('hex');
+
   return {
     ok: true,
     mdOutput,
     htmlOutput: assembled.html,
+    mdSha256,
+    htmlSha256,
     htmlBytes: assembled.bytes,
     watermark: assembled.watermark,
     artifactVersion,
@@ -587,6 +596,8 @@ export async function runRenderCommand(argv) {
       method: spec.method,
       md_path: outMdPath,
       html_path: outHtmlPath,
+      md_sha256: compiled.mdSha256,
+      html_sha256: compiled.htmlSha256,
       html_bytes: compiled.htmlBytes,
       watermark: compiled.watermark,
       artifact_version: compiled.artifactVersion,

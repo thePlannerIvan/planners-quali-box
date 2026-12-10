@@ -1,4 +1,10 @@
 /**
+ * ADR-0019 Sibling Sync Pair [cli-args]:
+ *   - 00-system/planners-fact-check/scripts/lib/cli-args.mjs
+ *   - 01-data-analysis/planners-quali-box/scripts/lib/cli-args.mjs
+ *   - 01-data-analysis/planners-quanti-box/scripts/lib/cli-args.mjs
+ * Cross-repo parity test: _maintenance/test_shared_primitives_parity.mjs
+ *
  * 统一严格 CLI 参数解析器（零外部依赖）。
  *
  * 纪律：

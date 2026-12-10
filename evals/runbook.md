@@ -8,7 +8,7 @@
 node evals/run.mjs
 ```
 
-总入口一次执行主 CLI（`ingest` / `corpus`）、`单源编译（Single-source render）`与`门禁（Gate）`（`render` / `check` / `verified_analysis`）、Editorial Monograph 外壳与全部 9 套`方法专用结构图` + Chromium `visual-smoke`、端到端证据管线、纯对话方案确认与静态单文件回归检查、`planners-modules` 适配器、以及 `SKILL.md` 行数与 `evals.json` 数据集完整性检查。
+总入口一次执行主 CLI（`ingest` / `corpus`）、`单源编译（Single-source render）`与`门禁（Gate）`（`render` / `check` / `verified_analysis`）、Swiss Editorial 外壳与全部 9 套`方法专用结构图` + Chromium `visual-smoke`、端到端证据管线、纯对话方案确认与静态单文件回归检查、`planners-modules` 适配器、以及 `SKILL.md` 行数与 `evals.json` 数据集完整性检查。
 
 ## 二、外部模型行为测评怎么用
 
@@ -50,7 +50,7 @@ node evals/run.mjs
 每个完整 Case 输出到独立目录：
 
 - `corpus-profile.md`（`数据体检`与对话`方案确认（Plan Sign-off）`范围记录）
-- `normalized-corpus.jsonl` 与校验通过的`来源台账（Source Index）`（`source-index.json`，契约 `source-index/2.1.0`）
+- `normalized-corpus.jsonl` 与校验通过的`来源台账（Source Index）`（`source-index.json`，契约 `source-index/3.0.0`）
 - `evidence-index.json`、`claim-ledger.json`、`metrics-ledger.json`、`report-spec.json`
 - 同源 `report.md` 与离线单文件 `report.html`
 - `verified-analysis.json`（由 `quali.mjs check` 自动写出并登记至台账）

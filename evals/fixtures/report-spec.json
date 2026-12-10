@@ -24,13 +24,13 @@
     ],
     "overall_confidence": "低",
     "decision_boundary": "不代表市场总体，仅反映当前最小测试语料。",
-    "confirmation_scope": "已在对话 CP0 确认按品牌社群信号诊断路线完成最小证据验证。"
+    "confirmation_scope": "已在纯对话方案确认（Plan Sign-off）环节确认按品牌社群信号诊断路线完成最小证据验证。"
   },
   "data_sources": [
     {
       "source_id": "consumer-comments",
       "label": "消费者示例评论样本",
-      "provenance": "primary",
+      "provenance": "source",
       "coverage": "full",
       "record_count": 3,
       "evidence_role": "consumer_spontaneous",

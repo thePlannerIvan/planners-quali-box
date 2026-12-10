@@ -13,18 +13,53 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { moduleScript } from './lib/planners-modules.mjs';
 import { CANONICAL_WATERMARK } from './lib/report-assembly.mjs';
+import { runQualiCli } from './quali.mjs';
+import { CliExit } from './lib/cli-args.mjs';
+import { invokeFactCheck } from './lib/fact-check-client.mjs';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const QUALI_CLI = path.join(ROOT, 'scripts', 'quali.mjs');
 const FACT_CHECK_CLI = moduleScript('planners-fact-check', 'scripts/fact-check.mjs');
 
-function runCli(args, { cwd = ROOT, env = process.env } = {}) {
+function runCliSubprocess(args, { cwd = ROOT, env = process.env } = {}) {
   return spawnSync(process.execPath, [QUALI_CLI, ...args], {
     cwd,
     env,
     encoding: 'utf8',
     maxBuffer: 32 * 1024 * 1024,
   });
+}
+
+async function runCli(args, { cwd = ROOT, env = process.env } = {}) {
+  if (env !== process.env) {
+    return runCliSubprocess(args, { cwd, env });
+  }
+  const prevCwd = process.cwd();
+  const targetCwd = cwd ? path.resolve(cwd) : null;
+  if (targetCwd && targetCwd !== prevCwd) process.chdir(targetCwd);
+  try {
+    const res = await runQualiCli(args);
+    return {
+      status: res?.code ?? 0,
+      stdout: res?.stdout !== undefined && res?.stdout !== null ? `${res.stdout}\n` : '',
+      stderr: res?.stderr !== undefined && res?.stderr !== null ? `${res.stderr}\n` : '',
+    };
+  } catch (err) {
+    if (err instanceof CliExit) {
+      return {
+        status: err.code,
+        stdout: err.stdout !== null ? `${err.stdout}\n` : '',
+        stderr: err.stderr !== null ? `${err.stderr}\n` : '',
+      };
+    }
+    return {
+      status: 1,
+      stdout: '',
+      stderr: `${err?.message || String(err)}\n`,
+    };
+  } finally {
+    if (targetCwd && targetCwd !== prevCwd) process.chdir(prevCwd);
+  }
 }
 
 function runScript(scriptPath, args, { cwd = ROOT } = {}) {
@@ -35,20 +70,16 @@ function runScript(scriptPath, args, { cwd = ROOT } = {}) {
   });
 }
 
-function runFactCheck(args, { cwd = ROOT } = {}) {
-  return spawnSync(process.execPath, [FACT_CHECK_CLI, ...args], {
-    cwd,
-    encoding: 'utf8',
-    maxBuffer: 16 * 1024 * 1024,
-  });
+async function runFactCheck(args, { cwd = ROOT } = {}) {
+  return invokeFactCheck(args, { cwd });
 }
 
 function rmDir(dir) {
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
-function createInductiveRun(baseDir, {
-  provenance = 'primary',
+async function createInductiveRun(baseDir, {
+  provenance = 'source',
   coverageStatus = 'full',
   extraDatasets = [],
 } = {}) {
@@ -98,7 +129,7 @@ function createInductiveRun(baseDir, {
     datasets: [mainDataset, ...extraDatasets],
   }, null, 2));
 
-  const ing = runCli(['ingest', cfgPath, runDir], { cwd: baseDir });
+  const ing = await runCli(['ingest', cfgPath, runDir], { cwd: baseDir });
   assert.equal(ing.status, 0, `ingest failed: ${ing.stderr}\n${ing.stdout}`);
 
   // Same record_id (nps-open-q2__r1) produces TWO distinct evidence_ids (ev-01a and ev-01b)
@@ -298,7 +329,7 @@ function createInductiveRun(baseDir, {
       overall_confidence: '中',
       overall_confidence_note: '两条主判断均有独立原音及反证边界，受限于先导样本规模。',
       decision_boundary: '仅限本批 Q2 开放题语料内诊断，不代表全量付费用户总体构成。',
-      confirmation_scope: '已在对话 CP0 确认采用通用归纳主题分析主路线，围绕续费与产品体验问题开展归因。',
+      confirmation_scope: '已在方案确认（Plan Sign-off）阶段确认采用通用归纳主题分析主路线，围绕续费与产品体验问题开展归因。',
     },
     data_sources: [
       {
@@ -377,7 +408,7 @@ function createInductiveRun(baseDir, {
 // Slice 1: CLI --help, legacy validate_evidence retirement, schema contracts
 // ---------------------------------------------------------------------------
 
-test('legacy transitional shims and report-template.md are retired, contracts exist, and quali render/check --help exit 0', () => {
+test('legacy transitional shims and report-template.md are retired, contracts exist, and quali render/check --help exit 0', async () => {
   for (const retired of [
     'scripts/validate_evidence.mjs',
     'scripts/prepare_corpus.mjs',
@@ -405,17 +436,21 @@ test('legacy transitional shims and report-template.md are retired, contracts ex
     assert.equal(typeof parsed, 'object');
   }
 
+  const subHelp = runCliSubprocess(['--help']);
+  assert.equal(subHelp.status, 0, `subprocess --help failed: ${subHelp.stderr}`);
+  assert.match(subHelp.stdout, /用法|Usage/i);
+  assert.equal(runCliSubprocess(['check', '--bogus-opt', '.']).status, 2);
   for (const args of [['--help'], ['ingest', '--help'], ['corpus', '--help'], ['render', '--help'], ['check', '--help'], ['visual-smoke', '--help']]) {
-    const res = runCli(args);
+    const res = await runCli(args);
     assert.equal(res.status, 0, `expected exit 0 for quali ${args.join(' ')}, got ${res.status}: ${res.stderr}`);
     assert.match(res.stdout, /用法|Usage/i);
   }
 
-  const badFlag = runCli(['check', '--bogus-opt', '.']);
+  const badFlag = await runCli(['check', '--bogus-opt', '.']);
   assert.equal(badFlag.status, 2);
   assert.match(badFlag.stderr, /未知参数/);
 
-  const badRenderFlag = runCli(['render', '--bogus-opt', '.']);
+  const badRenderFlag = await runCli(['render', '--bogus-opt', '.']);
   assert.equal(badRenderFlag.status, 2);
   assert.match(badRenderFlag.stderr, /未知参数/);
 });
@@ -424,13 +459,13 @@ test('legacy transitional shims and report-template.md are retired, contracts ex
 // Slice 2: Single-source render for inductive-thematic + same record_id multi-evidence + raw HTML guard
 // ---------------------------------------------------------------------------
 
-test('quali render compiles single-source report.md and offline report.html with 100% parity, clean handles in body, locators in appendix, and blocks raw HTML in report-spec.json', (t) => {
+test('quali render compiles single-source report.md and offline report.html with 100% parity, clean handles in body, locators in appendix, and blocks raw HTML in report-spec.json', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-render-inductive-'));
   t.after(() => rmDir(dir));
 
-  const { runDir, reportSpec } = createInductiveRun(dir);
+  const { runDir, reportSpec } = await createInductiveRun(dir);
 
-  const res = runCli(['render', runDir]);
+  const res = await runCli(['render', runDir]);
   assert.equal(res.status, 0, `render failed: ${res.stderr}\n${res.stdout}`);
   const receipt = JSON.parse(res.stdout);
   assert.equal(receipt.ok, true);
@@ -470,7 +505,7 @@ test('quali render compiles single-source report.md and offline report.html with
   assert.equal(md.includes('source-index.json'), false, 'source-index.json filename must not appear in reader-facing report.md prose');
   assert.ok(mdBody.includes('核心主张 01 ·'), 'report.md must use clean Chinese claim heading');
   assert.ok(mdBody.includes('已核实'), 'report.md must humanize claim status');
-  assert.ok(mdBody.includes('一手原始材料') && mdBody.includes('完整覆盖'), 'report.md Data Sources table must humanize provenance and coverage');
+  assert.ok(mdBody.includes('原始输入') && mdBody.includes('完整覆盖'), 'report.md Data Sources table must humanize provenance and coverage');
   assert.ok(mdBody.includes('问卷开放题'), 'report.md must humanize evidence_role consistently with HTML');
   assert.ok(md.includes('nps-open-q2__r1'), 'raw record_id must be traceable in report.md appendix');
 
@@ -481,7 +516,7 @@ test('quali render compiles single-source report.md and offline report.html with
   assert.equal(html.includes('source-index.json'), false, 'source-index.json filename must not appear in report.html');
   assert.equal(html.includes('record_id / source_id / locator'), false, 'raw technical summary text must not appear in report.html');
   assert.ok(htmlBeforeAppendix.includes('核心主张 01 · 已核实'), 'report.html must render humanized Chinese claim eyebrow');
-  assert.ok(htmlBeforeAppendix.includes('一手原始材料') && htmlBeforeAppendix.includes('完整覆盖'), 'report.html Data Sources table must humanize provenance and coverage');
+  assert.ok(htmlBeforeAppendix.includes('原始输入') && htmlBeforeAppendix.includes('完整覆盖'), 'report.html Data Sources table must humanize provenance and coverage');
   assert.ok(htmlBeforeAppendix.includes('分析确认范围'), 'report.html must use 分析确认范围');
   assert.ok(html.includes('<summary>数据范围、抽样与确认口径</summary>'), 'report.html appendix must use clean summary label');
   assert.ok(html.includes('<summary>详细证据溯源索引</summary>'), 'report.html appendix must use clean evidence index summary label');
@@ -496,7 +531,7 @@ test('quali render compiles single-source report.md and offline report.html with
   badSpec.executive.summary = '含恶意原始标签 <div class="hack">注入</div> 不应通过';
   fs.writeFileSync(path.join(badDir, 'report-spec.json'), JSON.stringify(badSpec, null, 2));
 
-  const badRes = runCli(['render', badDir]);
+  const badRes = await runCli(['render', badDir]);
   assert.equal(badRes.status, 1, 'render must reject raw HTML in report-spec.json');
   assert.match(badRes.stderr, /HTML|raw_html/i);
   assert.equal(fs.existsSync(path.join(badDir, 'report.html')), false, 'must not write report.html when raw HTML rejected');
@@ -507,11 +542,11 @@ test('quali render compiles single-source report.md and offline report.html with
 // Slice 3: Multi-brand GWTB (2–8 brands side-by-side matrix) & all 9 method slugs
 // ---------------------------------------------------------------------------
 
-test('quali render supports multi-brand GWTB (3 brands side-by-side matrix) and rejects invalid brand counts', (t) => {
+test('quali render supports multi-brand GWTB (3 brands side-by-side matrix) and rejects invalid brand counts', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-render-gwtb-multi-'));
   t.after(() => rmDir(dir));
 
-  const { runDir, reportSpec } = createInductiveRun(dir);
+  const { runDir, reportSpec } = await createInductiveRun(dir);
 
   const gwtbSpec = {
     ...structuredClone(reportSpec),
@@ -568,7 +603,7 @@ test('quali render supports multi-brand GWTB (3 brands side-by-side matrix) and 
   };
 
   fs.writeFileSync(path.join(runDir, 'report-spec.json'), JSON.stringify(gwtbSpec, null, 2));
-  const res = runCli(['render', runDir]);
+  const res = await runCli(['render', runDir]);
   assert.equal(res.status, 0, `multi-brand gwtb render failed: ${res.stderr}`);
 
   const md = fs.readFileSync(path.join(runDir, 'report.md'), 'utf8');
@@ -577,26 +612,26 @@ test('quali render supports multi-brand GWTB (3 brands side-by-side matrix) and 
     assert.ok(md.includes(token), `gwtb md missing ${token}`);
     assert.ok(html.includes(token) || token === '多品牌并排对照（3 个品牌）', `gwtb html missing ${token}`);
   }
-  assert.ok(html.includes('MULTI-BRAND GWTB MATRIX · 3 BRANDS'));
+  assert.ok(html.includes('GWTB 多品牌并排对照（3 个品牌）'));
   assert.ok(html.includes('BrandAlpha') && html.includes('BrandBeta') && html.includes('BrandGamma'));
 
   // Multi-brand GWTB must also pass full quali check cleanly!
-  const chkGwtb = runCli(['check', runDir, '--no-register-handoff']);
+  const chkGwtb = await runCli(['check', runDir, '--no-register-handoff']);
   assert.equal(chkGwtb.status, 0, `multi-brand gwtb check failed:\n${chkGwtb.stdout}\n${chkGwtb.stderr}`);
 
   // Reject multi-brand mode with only 1 brand
   const invalidMulti = structuredClone(gwtbSpec);
   invalidMulti.method_visual.brands = [invalidMulti.method_visual.brands[0]];
   fs.writeFileSync(path.join(runDir, 'report-spec.json'), JSON.stringify(invalidMulti, null, 2));
-  const badRes = runCli(['render', runDir]);
+  const badRes = await runCli(['render', runDir]);
   assert.equal(badRes.status, 1, 'multi-brand GWTB with 1 brand must fail schema validation');
 });
 
-test('quali render compiles all remaining 7 method slugs cleanly with MD/HTML parity', (t) => {
+test('quali render compiles all remaining 7 method slugs cleanly with MD/HTML parity', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-render-all9-'));
   t.after(() => rmDir(dir));
 
-  const { runDir, reportSpec } = createInductiveRun(dir);
+  const { runDir, reportSpec } = await createInductiveRun(dir);
 
   const visuals = {
     ogilvy: {
@@ -712,14 +747,14 @@ test('quali render compiles all remaining 7 method slugs cleanly with MD/HTML pa
   for (const [method, visual] of Object.entries(visuals)) {
     const spec = { ...structuredClone(reportSpec), method, method_visual: visual };
     fs.writeFileSync(path.join(runDir, 'report-spec.json'), JSON.stringify(spec, null, 2));
-    const res = runCli(['render', runDir]);
+    const res = await runCli(['render', runDir]);
     assert.equal(res.status, 0, `render failed for method ${method}: ${res.stderr}`);
     const md = fs.readFileSync(path.join(runDir, 'report.md'), 'utf8');
     const html = fs.readFileSync(path.join(runDir, 'report.html'), 'utf8');
     assert.ok(md.includes(visual.headline), `${method}: md missing visual headline`);
     assert.ok(html.includes(visual.headline), `${method}: html missing visual headline`);
     assert.ok(html.includes(CANONICAL_WATERMARK), `${method}: html missing watermark`);
-    const chk = runCli(['check', runDir, '--no-register-handoff']);
+    const chk = await runCli(['check', runDir, '--no-register-handoff']);
     assert.equal(chk.status, 0, `check failed for method ${method}:\n${chk.stdout}\n${chk.stderr}`);
   }
 });
@@ -728,14 +763,14 @@ test('quali render compiles all remaining 7 method slugs cleanly with MD/HTML pa
 // Slice 4: Hardened `quali.mjs check` gates (all positive & negative cases)
 // ---------------------------------------------------------------------------
 
-test('quali check passes clean inductive-thematic run (ratio + scalar metrics, same record_id multi-evidence, redaction_note, counter_search_note)', (t) => {
+test('quali check passes clean inductive-thematic run (ratio + scalar metrics, same record_id multi-evidence, redaction_note, counter_search_note)', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-check-pass-'));
   t.after(() => rmDir(dir));
 
-  const { runDir } = createInductiveRun(dir);
-  assert.equal(runCli(['render', runDir]).status, 0);
+  const { runDir } = await createInductiveRun(dir);
+  assert.equal((await runCli(['render', runDir])).status, 0);
 
-  const chk = runCli(['check', runDir, '--no-register-handoff', '--strict-files']);
+  const chk = await runCli(['check', runDir, '--no-register-handoff', '--strict-files']);
   assert.equal(chk.status, 0, `check failed on clean run:\n${chk.stdout}\n${chk.stderr}`);
   const out = JSON.parse(chk.stdout);
   assert.equal(out.ok, true);
@@ -743,44 +778,44 @@ test('quali check passes clean inductive-thematic run (ratio + scalar metrics, s
   assert.equal(out.errors.length, 0);
 });
 
-test('quali check hard-blocks provenance=summary backing approved claim, while allowing hypothesis/downgraded', (t) => {
+test('quali check hard-blocks provenance=unverified_summary backing approved claim, while allowing hypothesis/downgraded', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-check-summary-'));
   t.after(() => rmDir(dir));
 
-  const { runDir, claimLedger } = createInductiveRun(dir, { provenance: 'summary' });
-  assert.equal(runCli(['render', runDir]).status, 0);
+  const { runDir, claimLedger } = await createInductiveRun(dir, { provenance: 'unverified_summary' });
+  assert.equal((await runCli(['render', runDir])).status, 0);
 
-  const failRes = runCli(['check', runDir, '--no-register-handoff']);
-  assert.equal(failRes.status, 1, 'summary source backing approved claim MUST fail');
+  const failRes = await runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(failRes.status, 1, 'unverified_summary source backing approved claim MUST fail');
   const failOut = JSON.parse(failRes.stdout);
   assert.ok(
     failOut.errors.some((e) => e.code === 'summary_source_backing_approved_claim'),
     `expected summary_source_backing_approved_claim, got ${JSON.stringify(failOut.errors)}`,
   );
 
-  // Downgrade all claims to hypothesis -> no approved claim backed by summary
+  // Downgrade all claims to hypothesis -> no approved claim backed by unverified_summary
   const hypClaims = structuredClone(claimLedger);
   for (const c of hypClaims.claims) c.status = 'hypothesis';
   fs.writeFileSync(path.join(runDir, 'claim-ledger.json'), JSON.stringify(hypClaims, null, 2));
-  assert.equal(runCli(['render', runDir]).status, 0);
+  assert.equal((await runCli(['render', runDir])).status, 0);
 
-  const passRes = runCli(['check', runDir, '--no-register-handoff']);
-  assert.equal(passRes.status, 0, `summary backing hypothesis should pass:\n${passRes.stdout}\n${passRes.stderr}`);
+  const passRes = await runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(passRes.status, 0, `unverified_summary backing hypothesis should pass:\n${passRes.stdout}\n${passRes.stderr}`);
 });
 
-test('quali check enforces verbatim traceability, redaction_note for bracketed redaction, and flags overly short single-token quotes', (t) => {
+test('quali check enforces verbatim traceability, redaction_note for bracketed redaction, and flags overly short single-token quotes', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-check-trace-'));
   t.after(() => rmDir(dir));
 
-  const { runDir, evidenceIndex } = createInductiveRun(dir);
-  assert.equal(runCli(['render', runDir]).status, 0);
+  const { runDir, evidenceIndex } = await createInductiveRun(dir);
+  assert.equal((await runCli(['render', runDir])).status, 0);
 
   // 1. Missing redaction_note when [...] redaction is used
   const noRedNote = structuredClone(evidenceIndex);
   delete noRedNote.entries.find((e) => e.evidence_id === 'ev-04').redaction_note;
   fs.writeFileSync(path.join(runDir, 'evidence-index.json'), JSON.stringify(noRedNote, null, 2));
-  assert.equal(runCli(['render', runDir]).status, 0);
-  const rNoRed = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal((await runCli(['render', runDir])).status, 0);
+  const rNoRed = await runCli(['check', runDir, '--no-register-handoff']);
   assert.equal(rNoRed.status, 1);
   assert.ok(JSON.parse(rNoRed.stdout).errors.some((e) => e.code === 'redaction_note_required'));
 
@@ -788,8 +823,8 @@ test('quali check enforces verbatim traceability, redaction_note for bracketed r
   const paraphrased = structuredClone(evidenceIndex);
   paraphrased.entries[0].text = '用户希望系统提供更加友好的自动扣费提示服务';
   fs.writeFileSync(path.join(runDir, 'evidence-index.json'), JSON.stringify(paraphrased, null, 2));
-  assert.equal(runCli(['render', runDir]).status, 0);
-  const rPara = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal((await runCli(['render', runDir])).status, 0);
+  const rPara = await runCli(['check', runDir, '--no-register-handoff']);
   assert.equal(rPara.status, 1);
   assert.ok(JSON.parse(rPara.stdout).errors.some((e) => e.code === 'quote_not_traceable'));
 
@@ -797,8 +832,8 @@ test('quali check enforces verbatim traceability, redaction_note for bracketed r
   const shortEv = structuredClone(evidenceIndex);
   shortEv.entries.find((e) => e.evidence_id === 'ev-02').text = '很劝退';
   fs.writeFileSync(path.join(runDir, 'evidence-index.json'), JSON.stringify(shortEv, null, 2));
-  assert.equal(runCli(['render', runDir]).status, 0);
-  const rShort = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal((await runCli(['render', runDir])).status, 0);
+  const rShort = await runCli(['check', runDir, '--no-register-handoff']);
   assert.equal(rShort.status, 0, `short verbatim quote should warn, not fail: ${rShort.stdout}\n${rShort.stderr}`);
   assert.ok(
     JSON.parse(rShort.stdout).warnings.some((w) => w.code === 'short_quote_truncation_risk'),
@@ -810,8 +845,8 @@ test('quali check enforces verbatim traceability, redaction_note for bracketed r
   shortAsciiEv.entries.find((e) => e.evidence_id === 'ev-04').text = 'PDF';
   delete shortAsciiEv.entries.find((e) => e.evidence_id === 'ev-04').redaction_note;
   fs.writeFileSync(path.join(runDir, 'evidence-index.json'), JSON.stringify(shortAsciiEv, null, 2));
-  assert.equal(runCli(['render', runDir]).status, 0);
-  const rShortAscii = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal((await runCli(['render', runDir])).status, 0);
+  const rShortAscii = await runCli(['check', runDir, '--no-register-handoff']);
   assert.equal(rShortAscii.status, 0, `short ASCII verbatim quote should warn, not fail: ${rShortAscii.stdout}\n${rShortAscii.stderr}`);
   assert.ok(
     JSON.parse(rShortAscii.stdout).warnings.some((w) => w.code === 'short_quote_truncation_risk' && w.message.includes('PDF')),
@@ -821,7 +856,7 @@ test('quali check enforces verbatim traceability, redaction_note for bracketed r
   // 4. Verbatim platform emoji shortcodes like [笑哭R] / [doge] present in raw corpus MUST NOT falsely require redaction_note
   const emojiDir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-check-emoji-'));
   t.after(() => rmDir(emojiDir));
-  const emojiRun = createInductiveRun(emojiDir);
+  const emojiRun = await createInductiveRun(emojiDir);
   const rawCsv = path.join(emojiDir, 'raw', 'nps_open.csv');
   fs.writeFileSync(
     rawCsv,
@@ -831,16 +866,16 @@ test('quali check enforces verbatim traceability, redaction_note for bracketed r
     ),
     'utf8',
   );
-  assert.equal(runCli(['ingest', path.join(emojiDir, 'corpus-config.json'), emojiRun.runDir], { cwd: emojiDir }).status, 0);
+  assert.equal((await runCli(['ingest', path.join(emojiDir, 'corpus-config.json'), emojiRun.runDir], { cwd: emojiDir })).status, 0);
   const emojiEv = structuredClone(emojiRun.evidenceIndex);
   emojiEv.entries.find((e) => e.evidence_id === 'ev-01a').text = '自动续费前完全没有弹窗提醒，扣款后找客服还要等3天[笑哭R]真是无语[doge]';
   fs.writeFileSync(path.join(emojiRun.runDir, 'evidence-index.json'), JSON.stringify(emojiEv, null, 2));
-  assert.equal(runCli(['render', emojiRun.runDir]).status, 0);
-  const rEmoji = runCli(['check', emojiRun.runDir, '--no-register-handoff']);
+  assert.equal((await runCli(['render', emojiRun.runDir])).status, 0);
+  const rEmoji = await runCli(['check', emojiRun.runDir, '--no-register-handoff']);
   assert.equal(rEmoji.status, 0, `verbatim platform emoji shortcodes [笑哭R]/[doge] must NOT trigger redaction_note_required:\n${rEmoji.stdout}\n${rEmoji.stderr}`);
 });
 
-test('quali check rejects same-author / same-record / same-thread-unknown double support unless downgraded', (t) => {
+test('quali check rejects same-author / same-record / same-thread-unknown double support unless downgraded', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-check-indep-'));
   t.after(() => rmDir(dir));
 
@@ -866,7 +901,7 @@ test('quali check rejects same-author / same-record / same-thread-unknown double
     datasets: [{
       dataset_id: 'earbuds',
       path: 'raw/dup_author.csv',
-      provenance: 'primary',
+      provenance: 'source',
       text_fields: ['body'],
       locator_fields: ['id'],
       actor_field: 'author',
@@ -876,7 +911,7 @@ test('quali check rejects same-author / same-record / same-thread-unknown double
       context_fields: ['note'],
     }],
   }));
-  assert.equal(runCli(['ingest', cfgPath, runDir], { cwd: dir }).status, 0);
+  assert.equal((await runCli(['ingest', cfgPath, runDir], { cwd: dir })).status, 0);
 
   const evidence = {
     schema_version: '2.0',
@@ -897,8 +932,8 @@ test('quali check rejects same-author / same-record / same-thread-unknown double
     schema_version: '2.0',
     method: 'inductive-thematic',
     meta: { title: '耳机体验诊断', subtitle: '独立来源验证', method_name: '通用归纳主题分析', report_type: '定性诊断', data_scope: '耳机评论', date_range: '2026-03', sample_size: '5 条', analysis_date: '2026-12-07' },
-    executive: { headline: '续航与音质存在单源争议', summary: '需核实多来源独立性。', key_conclusions: ['续航掉电抱怨目前来自同一发言者。'], recommendations: ['补充更多独立用户评论。'], overall_confidence: '低', decision_boundary: '仅限当前5条评论。', confirmation_scope: '已在 CP0 确认归纳主题诊断。' },
-    data_sources: [{ source_id: 'earbuds', label: '耳机评论样本', provenance: 'primary', coverage: 'full', record_count: 5, evidence_role: 'consumer_spontaneous' }],
+    executive: { headline: '续航与音质存在单源争议', summary: '需核实多来源独立性。', key_conclusions: ['续航掉电抱怨目前来自同一发言者。'], recommendations: ['补充更多独立用户评论。'], overall_confidence: '低', decision_boundary: '仅限当前5条评论。', confirmation_scope: '已在方案确认（Plan Sign-off）阶段确认归纳主题诊断。' },
+    data_sources: [{ source_id: 'earbuds', label: '耳机评论样本', provenance: 'source', coverage: 'full', record_count: 5, evidence_role: 'consumer_spontaneous' }],
     sample_ledger: ['共 5 条逻辑记录。'],
     field_and_role_ledger: ['评论归属 consumer_spontaneous。'],
     method_visual: { headline: '主题分布', diagnostic_level: 'full_thematic', codebook_summary: '归纳两类主题。', themes: [{ theme_id: 'T1', name: '续航争议', definition: '掉电快抱怨', tension: '个体抱怨与正面体验并存', counter_note: '已有 Bob 反证', evidence_ids: ['ev-a1', 'ev-a2', 'ev-b1'] }] },
@@ -923,8 +958,8 @@ test('quali check rejects same-author / same-record / same-thread-unknown double
       status: 'approved',
     }],
   }, null, 2));
-  assert.equal(runCli(['render', runDir]).status, 0);
-  const rSameAuthor = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal((await runCli(['render', runDir])).status, 0);
+  const rSameAuthor = await runCli(['check', runDir, '--no-register-handoff']);
   assert.equal(rSameAuthor.status, 1, 'same-author double support MUST fail');
   assert.ok(JSON.parse(rSameAuthor.stdout).errors.some((e) => e.code === 'insufficient_independent_sources'));
 
@@ -942,8 +977,8 @@ test('quali check rejects same-author / same-record / same-thread-unknown double
       status: 'approved',
     }],
   }, null, 2));
-  assert.equal(runCli(['render', runDir]).status, 0);
-  const rSameRec = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal((await runCli(['render', runDir])).status, 0);
+  const rSameRec = await runCli(['check', runDir, '--no-register-handoff']);
   assert.equal(rSameRec.status, 1, 'same record_id split support MUST fail');
   assert.ok(JSON.parse(rSameRec.stdout).errors.some((e) => e.code === 'insufficient_independent_sources' || e.code === 'same_record_support'));
 
@@ -961,8 +996,8 @@ test('quali check rejects same-author / same-record / same-thread-unknown double
       status: 'approved',
     }],
   }, null, 2));
-  assert.equal(runCli(['render', runDir]).status, 0);
-  const rAnonSameThread = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal((await runCli(['render', runDir])).status, 0);
+  const rAnonSameThread = await runCli(['check', runDir, '--no-register-handoff']);
   assert.equal(rAnonSameThread.status, 1, 'two unknown actors in same thread MUST fail');
   assert.ok(JSON.parse(rAnonSameThread.stdout).errors.some((e) => e.code === 'insufficient_independent_sources'));
 
@@ -980,8 +1015,8 @@ test('quali check rejects same-author / same-record / same-thread-unknown double
       status: 'approved',
     }],
   }, null, 2));
-  assert.equal(runCli(['render', runDir]).status, 0);
-  const rMixedSameCtx = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal((await runCli(['render', runDir])).status, 0);
+  const rMixedSameCtx = await runCli(['check', runDir, '--no-register-handoff']);
   assert.equal(rMixedSameCtx.status, 1, '1 named actor + 1 unknown actor with no distinct thread_id and identical context MUST fail');
   assert.ok(JSON.parse(rMixedSameCtx.stdout).errors.some((e) => e.code === 'insufficient_independent_sources'));
 
@@ -999,8 +1034,8 @@ test('quali check rejects same-author / same-record / same-thread-unknown double
       status: 'approved',
     }],
   }, null, 2));
-  assert.equal(runCli(['render', runDir]).status, 0);
-  const rMixedDiffCtx = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal((await runCli(['render', runDir])).status, 0);
+  const rMixedDiffCtx = await runCli(['check', runDir, '--no-register-handoff']);
   assert.equal(rMixedDiffCtx.status, 0, `1 named actor + 1 unknown actor in distinct context should pass:\n${rMixedDiffCtx.stdout}\n${rMixedDiffCtx.stderr}`);
 
   // Case 4: single_source_downgrade=true with confidence=中 -> FAIL; with confidence=低 -> PASS
@@ -1018,8 +1053,8 @@ test('quali check rejects same-author / same-record / same-thread-unknown double
       status: 'approved',
     }],
   }, null, 2));
-  assert.equal(runCli(['render', runDir]).status, 0);
-  const rBadDowngrade = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal((await runCli(['render', runDir])).status, 0);
+  const rBadDowngrade = await runCli(['check', runDir, '--no-register-handoff']);
   assert.equal(rBadDowngrade.status, 1);
   assert.ok(JSON.parse(rBadDowngrade.stdout).errors.some((e) => e.code === 'single_source_downgrade_requires_low_confidence'));
 
@@ -1037,73 +1072,73 @@ test('quali check rejects same-author / same-record / same-thread-unknown double
       status: 'approved',
     }],
   }, null, 2));
-  assert.equal(runCli(['render', runDir]).status, 0);
-  const rOkDowngrade = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal((await runCli(['render', runDir])).status, 0);
+  const rOkDowngrade = await runCli(['check', runDir, '--no-register-handoff']);
   assert.equal(rOkDowngrade.status, 0, `single_source_downgrade with confidence=低 should pass:\n${rOkDowngrade.stdout}\n${rOkDowngrade.stderr}`);
 });
 
-test('quali check rejects empty counter_ids without counter_search_note, unassigned evidence_role, bad metric arithmetic, whole-number collisions, unregistered bare numbers, and missing report closures', (t) => {
+test('quali check rejects empty counter_ids without counter_search_note, unassigned evidence_role, bad metric arithmetic, whole-number collisions, unregistered bare numbers, and missing report closures', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-check-gates-'));
   t.after(() => rmDir(dir));
 
-  const { runDir, evidenceIndex, claimLedger, metricsLedger, reportSpec } = createInductiveRun(dir);
-  const resetAll = () => {
+  const { runDir, evidenceIndex, claimLedger, metricsLedger, reportSpec } = await createInductiveRun(dir);
+  const resetAll = async () => {
     fs.writeFileSync(path.join(runDir, 'evidence-index.json'), JSON.stringify(evidenceIndex, null, 2));
     fs.writeFileSync(path.join(runDir, 'claim-ledger.json'), JSON.stringify(claimLedger, null, 2));
     fs.writeFileSync(path.join(runDir, 'metrics-ledger.json'), JSON.stringify(metricsLedger, null, 2));
     fs.writeFileSync(path.join(runDir, 'report-spec.json'), JSON.stringify(reportSpec, null, 2));
-    assert.equal(runCli(['render', runDir]).status, 0);
+    assert.equal((await runCli(['render', runDir])).status, 0);
   };
 
   // 1. Empty counter_ids without counter_search_note -> FAIL
-  resetAll();
+  await resetAll();
   const noCounter = structuredClone(claimLedger);
   delete noCounter.claims[1].counter_search_note;
   fs.writeFileSync(path.join(runDir, 'claim-ledger.json'), JSON.stringify(noCounter, null, 2));
-  assert.equal(runCli(['render', runDir]).status, 0);
-  const rNoCounter = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal((await runCli(['render', runDir])).status, 0);
+  const rNoCounter = await runCli(['check', runDir, '--no-register-handoff']);
   assert.equal(rNoCounter.status, 1);
   assert.ok(JSON.parse(rNoCounter.stdout).errors.some((e) => e.code === 'counter_evidence_required'));
 
   // Lazy placeholder counter_search_note ("无") -> FAIL
   noCounter.claims[1].counter_search_note = '无';
   fs.writeFileSync(path.join(runDir, 'claim-ledger.json'), JSON.stringify(noCounter, null, 2));
-  assert.equal(runCli(['render', runDir]).status, 0);
-  const rLazyCounter = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal((await runCli(['render', runDir])).status, 0);
+  const rLazyCounter = await runCli(['check', runDir, '--no-register-handoff']);
   assert.equal(rLazyCounter.status, 1);
   assert.ok(JSON.parse(rLazyCounter.stdout).errors.some((e) => e.code === 'counter_evidence_required'));
 
   // 2. evidence_role: "unassigned" -> FAIL
-  resetAll();
+  await resetAll();
   const unassignedEv = structuredClone(evidenceIndex);
   unassignedEv.entries[0].evidence_role = 'unassigned';
   fs.writeFileSync(path.join(runDir, 'evidence-index.json'), JSON.stringify(unassignedEv, null, 2));
-  const rUnassigned = runCli(['check', runDir, '--no-register-handoff']);
+  const rUnassigned = await runCli(['check', runDir, '--no-register-handoff']);
   assert.equal(rUnassigned.status, 1);
   assert.ok(JSON.parse(rUnassigned.stdout).errors.some((e) => e.code === 'unassigned_evidence_role' || /unassigned/i.test(e.message)));
 
   // 3. Ratio arithmetic mismatch: 2/5 reported as 90% -> FAIL
-  resetAll();
+  await resetAll();
   const badPctMetrics = structuredClone(metricsLedger);
   badPctMetrics.metrics[1].report_tokens = ['2/5', '90%'];
   fs.writeFileSync(path.join(runDir, 'metrics-ledger.json'), JSON.stringify(badPctMetrics, null, 2));
-  assert.equal(runCli(['render', runDir]).status, 0);
-  const rBadPct = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal((await runCli(['render', runDir])).status, 0);
+  const rBadPct = await runCli(['check', runDir, '--no-register-handoff']);
   assert.equal(rBadPct.status, 1);
   assert.ok(JSON.parse(rBadPct.stdout).errors.some((e) => e.code === 'metric_percentage_mismatch'));
 
   // 4. Scalar mismatch: value 32 reported as 99字 -> FAIL
-  resetAll();
+  await resetAll();
   const badScalar = structuredClone(metricsLedger);
   badScalar.metrics[3].report_tokens = ['99字'];
   fs.writeFileSync(path.join(runDir, 'metrics-ledger.json'), JSON.stringify(badScalar, null, 2));
-  assert.equal(runCli(['render', runDir]).status, 0);
-  const rBadScalar = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal((await runCli(['render', runDir])).status, 0);
+  const rBadScalar = await runCli(['check', runDir, '--no-register-handoff']);
   assert.equal(rBadScalar.status, 1);
   assert.ok(JSON.parse(rBadScalar.stdout).errors.some((e) => e.code === 'metric_scalar_mismatch'));
 
   // 5. Whole-number boundary collision: token "2.6%" MUST NOT match "12.6%"
-  resetAll();
+  await resetAll();
   const boundaryMetrics = structuredClone(metricsLedger);
   boundaryMetrics.metrics.push({
     metric_id: 'tiny-share',
@@ -1120,69 +1155,69 @@ test('quali check rejects empty counter_ids without counter_search_note, unassig
   // Manually replace 2.6% with 12.6% in report.md so substring exists but whole-number does NOT
   const mdOrig = fs.readFileSync(path.join(runDir, 'report.md'), 'utf8');
   fs.writeFileSync(path.join(runDir, 'report.md'), `${mdOrig}\n边缘测试提到 12.6%。\n`);
-  const rBoundary = runCli(['check', runDir, '--no-register-handoff']);
+  const rBoundary = await runCli(['check', runDir, '--no-register-handoff']);
   assert.equal(rBoundary.status, 1);
   assert.ok(JSON.parse(rBoundary.stdout).errors.some((e) => e.code === 'missing_metric_token'));
 
   // 6. Bidirectional reverse unregistered-number scan on BOTH report.md AND report.html
-  resetAll();
+  await resetAll();
   const mdGood = fs.readFileSync(path.join(runDir, 'report.md'), 'utf8');
   const htmlGood = fs.readFileSync(path.join(runDir, 'report.html'), 'utf8');
 
   fs.writeFileSync(path.join(runDir, 'report.md'), mdGood.replace('核心同步能力本身仍有正向认可。', '核心同步能力满意度高达 87%，仍有正向认可。'));
-  const rRogueMd = runCli(['check', runDir, '--no-register-handoff']);
+  const rRogueMd = await runCli(['check', runDir, '--no-register-handoff']);
   assert.equal(rRogueMd.status, 1, 'unregistered 87% in report.md MUST fail');
   assert.ok(JSON.parse(rRogueMd.stdout).errors.some((e) => e.code === 'unregistered_report_number' && e.message.includes('87%')));
 
   fs.writeFileSync(path.join(runDir, 'report.md'), mdGood);
   fs.writeFileSync(path.join(runDir, 'report.html'), htmlGood.replace('核心同步能力本身仍有正向认可。', '核心同步能力满意度高达 93%，仍有正向认可。'));
-  const rRogueHtml = runCli(['check', runDir, '--no-register-handoff']);
+  const rRogueHtml = await runCli(['check', runDir, '--no-register-handoff']);
   assert.equal(rRogueHtml.status, 1, 'unregistered 93% in report.html MUST fail');
   assert.ok(JSON.parse(rRogueHtml.stdout).errors.some((e) => e.code === 'unregistered_report_number' && e.message.includes('93%')));
 
   // 6b. Numeric actor_identity (e.g. real Xiaohongshu nickname "1012") and numeric context in evidence-index MUST NOT false-positive as unregistered_report_number
-  resetAll();
+  await resetAll();
   const numActorEv = structuredClone(evidenceIndex);
   numActorEv.entries[0].actor_identity = '1012';
   numActorEv.entries[0].context = '双11回访 | 500人样本池';
   fs.writeFileSync(path.join(runDir, 'evidence-index.json'), JSON.stringify(numActorEv, null, 2));
-  assert.equal(runCli(['render', runDir]).status, 0);
-  const rNumActor = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal((await runCli(['render', runDir])).status, 0);
+  const rNumActor = await runCli(['check', runDir, '--no-register-handoff']);
   assert.equal(rNumActor.status, 0, `numeric actor_identity/context from evidence-index must NOT fail unregistered_report_number:\n${rNumActor.stdout}\n${rNumActor.stderr}`);
 
   // 7. Missing approved claim in report.md or report.html -> FAIL
-  resetAll();
+  await resetAll();
   const mdDropClaim = fs.readFileSync(path.join(runDir, 'report.md'), 'utf8')
     .replaceAll('移动端离线编辑与草稿同步不稳定在贬损者与中立者中均引发明显挫败。', '（已删去该条主张）');
   fs.writeFileSync(path.join(runDir, 'report.md'), mdDropClaim);
-  const rDropClaim = runCli(['check', runDir, '--no-register-handoff']);
+  const rDropClaim = await runCli(['check', runDir, '--no-register-handoff']);
   assert.equal(rDropClaim.status, 1);
   assert.ok(JSON.parse(rDropClaim.stdout).errors.some((e) => e.code === 'missing_approved_claim_in_report'));
 
   // 8. Missing cited evidence handle in report.html -> FAIL
-  resetAll();
+  await resetAll();
   const htmlDropHandle = fs.readFileSync(path.join(runDir, 'report.html'), 'utf8').replaceAll('E03', 'REMOVED_HANDLE');
   fs.writeFileSync(path.join(runDir, 'report.html'), htmlDropHandle);
-  const rDropHandle = runCli(['check', runDir, '--no-register-handoff']);
+  const rDropHandle = await runCli(['check', runDir, '--no-register-handoff']);
   assert.equal(rDropHandle.status, 1);
   assert.ok(JSON.parse(rDropHandle.stdout).errors.some((e) => e.code === 'missing_evidence_handle_in_report'));
 
   // 9. Raw HTML embedded in report-spec.json -> FAIL
-  resetAll();
+  await resetAll();
   const rawHtmlSpec = structuredClone(reportSpec);
   rawHtmlSpec.executive.decision_boundary = '仅限当前语料 <b>加粗注入</b>';
   fs.writeFileSync(path.join(runDir, 'report-spec.json'), JSON.stringify(rawHtmlSpec, null, 2));
-  const rRawSpec = runCli(['check', runDir, '--no-register-handoff']);
+  const rRawSpec = await runCli(['check', runDir, '--no-register-handoff']);
   assert.equal(rRawSpec.status, 1);
   assert.ok(JSON.parse(rRawSpec.stdout).errors.some((e) => e.code === 'raw_html_in_report_spec'));
 
   // 10. Direct hot-patch to report.md or report.html without recompiling from report-spec.json -> FAIL report_out_of_sync_with_spec
-  resetAll();
+  await resetAll();
   const cleanMd = fs.readFileSync(path.join(runDir, 'report.md'), 'utf8');
   const cleanHtml = fs.readFileSync(path.join(runDir, 'report.html'), 'utf8');
 
   fs.writeFileSync(path.join(runDir, 'report.md'), cleanMd.replace('核心同步能力本身仍有正向认可。', '核心同步能力本身仍获高度正向评价。'));
-  const rHotPatchMd = runCli(['check', runDir, '--no-register-handoff']);
+  const rHotPatchMd = await runCli(['check', runDir, '--no-register-handoff']);
   assert.equal(rHotPatchMd.status, 1, 'hot-patching report.md directly without recompiling MUST fail');
   assert.ok(
     JSON.parse(rHotPatchMd.stdout).errors.some((e) => e.code === 'report_out_of_sync_with_spec'),
@@ -1191,7 +1226,7 @@ test('quali check rejects empty counter_ids without counter_search_note, unassig
 
   fs.writeFileSync(path.join(runDir, 'report.md'), cleanMd);
   fs.writeFileSync(path.join(runDir, 'report.html'), cleanHtml.replace('核心同步能力本身仍有正向认可。', '核心同步能力本身仍获高度正向评价。'));
-  const rHotPatchHtml = runCli(['check', runDir, '--no-register-handoff']);
+  const rHotPatchHtml = await runCli(['check', runDir, '--no-register-handoff']);
   assert.equal(rHotPatchHtml.status, 1, 'hot-patching report.html directly without recompiling MUST fail');
   assert.ok(
     JSON.parse(rHotPatchHtml.stdout).errors.some((e) => e.code === 'report_out_of_sync_with_spec'),
@@ -1203,20 +1238,20 @@ test('quali check rejects empty counter_ids without counter_search_note, unassig
 // Slice 5: verified_analysis auto-registration & planners-fact-check E2E handoff
 // ---------------------------------------------------------------------------
 
-test('quali check auto-registers verified_analysis on PASS, preserves provenance ceiling & blind spots, is idempotent, and passes fact-check ledger validate, import-analysis, and surface', (t) => {
+test('quali check auto-registers verified_analysis on PASS, preserves provenance ceiling & blind spots, is idempotent, and passes fact-check ledger validate, import-analysis, and surface', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-handoff-e2e-'));
   t.after(() => rmDir(dir));
 
-  const { runDir } = createInductiveRun(dir, { provenance: 'secondary', coverageStatus: 'partial' });
-  assert.equal(runCli(['render', runDir]).status, 0);
+  const { runDir } = await createInductiveRun(dir, { provenance: 'source', coverageStatus: 'partial' });
+  assert.equal((await runCli(['render', runDir])).status, 0);
 
   // 1st run: auto-registers verified_analysis
-  const chk1 = runCli(['check', runDir, '--strict-files']);
+  const chk1 = await runCli(['check', runDir, '--strict-files']);
   assert.equal(chk1.status, 0, `check with handoff failed:\n${chk1.stdout}\n${chk1.stderr}`);
   const out1 = JSON.parse(chk1.stdout);
   assert.equal(out1.valid, true);
   assert.equal(out1.handoff?.registered, true);
-  assert.equal(out1.handoff?.provenance, 'secondary', 'must inherit secondary provenance ceiling and never launder to primary');
+  assert.equal(out1.handoff?.provenance, 'verified_derived', 'verified_analysis handoff from source must issue verified_derived (never launder to raw source)');
 
   const manifestPath = path.join(runDir, 'verified-analysis.json');
   assert.equal(fs.existsSync(manifestPath), true, 'verified-analysis.json must be written on check PASS');
@@ -1229,33 +1264,33 @@ test('quali check auto-registers verified_analysis on PASS, preserves provenance
 
   // Validate runDir/source-index.json directly via fact-check.mjs ledger validate
   const runIdxPath = path.join(runDir, 'source-index.json');
-  const valRunIdx = runFactCheck(['ledger', 'validate', runIdxPath, '--strict-files']);
+  const valRunIdx = await runFactCheck(['ledger', 'validate', runIdxPath, '--strict-files']);
   assert.equal(valRunIdx.status, 0, `fact-check ledger validate on run source-index failed:\n${valRunIdx.stdout}\n${valRunIdx.stderr}`);
   const runIdxDoc = JSON.parse(fs.readFileSync(runIdxPath, 'utf8'));
   const vaEntry = runIdxDoc.sources.find((s) => s.audit_layer?.mode === 'verified_analysis');
   assert.ok(vaEntry, 'source-index.json must contain verified_analysis entry');
-  assert.equal(vaEntry.provenance, 'secondary');
+  assert.equal(vaEntry.provenance, 'verified_derived');
 
   // 2nd run: idempotency check (must NOT fail with verified_analysis_cycle!)
-  const chk2 = runCli(['check', runDir, '--strict-files']);
+  const chk2 = await runCli(['check', runDir, '--strict-files']);
   assert.equal(chk2.status, 0, `2nd quali check failed (idempotency):\n${chk2.stdout}\n${chk2.stderr}`);
 
   // Downstream project imports verified_analysis via fact-check.mjs ledger import-analysis
   const downstreamDir = path.join(dir, 'bypage-downstream');
   fs.mkdirSync(path.join(downstreamDir, 'raw'), { recursive: true });
   const downIdxPath = path.join(downstreamDir, 'source-index.json');
-  assert.equal(runFactCheck(['ledger', 'init', downIdxPath, '--source-root', 'raw']).status, 0);
-  const imp = runFactCheck(['ledger', 'import-analysis', downIdxPath, '--from-analysis', runDir, '--stamp', '--strict-files']);
+  assert.equal((await runFactCheck(['ledger', 'init', downIdxPath, '--source-root', 'raw'])).status, 0);
+  const imp = await runFactCheck(['ledger', 'import-analysis', downIdxPath, '--from-analysis', runDir, '--stamp', '--strict-files']);
   assert.equal(imp.status, 0, `import-analysis failed:\n${imp.stdout}\n${imp.stderr}`);
 
   const downIdxDoc = JSON.parse(fs.readFileSync(downIdxPath, 'utf8'));
   const downVa = downIdxDoc.sources.find((s) => s.audit_layer?.mode === 'verified_analysis');
-  assert.equal(downVa.provenance, 'secondary');
+  assert.equal(downVa.provenance, 'verified_derived');
   assert.ok(
     downIdxDoc.blind_spots.some((b) => b.gap_scope === '3月6日之后未导出开放题'),
     'downstream source-index must inherit upstream blind_spots[]',
   );
-  const valDown = runFactCheck(['ledger', 'validate', downIdxPath, '--strict-files']);
+  const valDown = await runFactCheck(['ledger', 'validate', downIdxPath, '--strict-files']);
   assert.equal(valDown.status, 0, `downstream ledger validate failed:\n${valDown.stdout}\n${valDown.stderr}`);
 
   // Downstream draft scanned by fact-check.mjs surface recognizes verified ratio/scalar/quote numbers & catches fabricated ones
@@ -1269,7 +1304,7 @@ test('quali check auto-registers verified_analysis on PASS, preserves provenance
     '',
   ].join('\n'), 'utf8');
 
-  const surf = runFactCheck(['surface', draftMd, '--source-index', downIdxPath]);
+  const surf = await runFactCheck(['surface', draftMd, '--source-index', downIdxPath]);
   assert.equal(surf.status, 0, `fact-check surface failed:\n${surf.stdout}\n${surf.stderr}`);
   const surfDoc = JSON.parse(surf.stdout);
   const orphans = (surfDoc.unmatched_in_sources ?? []).map((u) => u.surface);

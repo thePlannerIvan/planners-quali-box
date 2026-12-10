@@ -62,7 +62,7 @@
 
 ## 报告表达
 
-将结论与 L1–L4 下潜结构写入 `report-spec.json`（`method: "ogilvy"`），运行 `node "<Q>/scripts/quali.mjs" render <run-dir>` 经`单源编译（Single-source render）`一次生成同源 `report.md` 与单文件 `report.html`。视觉采用 Editorial Monograph 纸墨编辑型纵深阶梯（L1→L4 哑光赭红渐变色阶，缺证时显式呈现虚线截止线以`按证据强度限定结论`）配文化张力桥，不使用通用仪表盘。
+将结论与 L1–L4 下潜结构写入 `report-spec.json`（`method: "ogilvy"`），运行 `node "<Q>/scripts/quali.mjs" render <run-dir>` 经`单源编译（Single-source render）`一次生成同源 `report.md` 与单文件 `report.html`。视觉采用 Swiss Editorial 无框缩进大序号纵深阶梯（最高已证层级采用纯黑锚定块，缺证时显式呈现浅灰虚线降级带以`按证据强度限定结论`）配深朱红中轴文化张力矩阵，不使用通用仪表盘。
 
 页面顺序：一句话文化判断与行动建议 → 数据来源 → L1–L4 下潜地图 → L1/L2 洞察篇章 → L3 张力桥 → 条件性 L4 → 证据、方法与限制。
 

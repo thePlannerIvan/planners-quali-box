@@ -1,4 +1,10 @@
 /**
+ * ADR-0019 Sibling Sync Pair [schema-validator]:
+ *   - 00-system/planners-fact-check/scripts/lib/schema-validate.mjs
+ *   - 01-data-analysis/planners-quali-box/scripts/lib/schema.mjs
+ *   - 01-data-analysis/planners-quanti-box/scripts/lib/schema.mjs
+ * Cross-repo parity test: _maintenance/test_shared_primitives_parity.mjs
+ *
  * Zero-dependency JSON Schema validator & raw-HTML guard for planners-quali-box contracts.
  */
 import fs from 'node:fs';
@@ -9,18 +15,32 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const CONTRACTS_DIR = path.resolve(HERE, '..', '..', 'contracts');
 
 const schemaCache = new Map();
+const patternCache = new Map();
+
+function getCompiledPattern(pattern) {
+  let re = patternCache.get(pattern);
+  if (!re) {
+    re = new RegExp(pattern);
+    patternCache.set(pattern, re);
+  }
+  return re;
+}
 
 const typeOf = (value) => {
   if (value === null) return 'null';
   if (Array.isArray(value)) return 'array';
-  if (typeof value === 'number' && Number.isInteger(value)) return 'integer';
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) return String(value);
+    if (Number.isInteger(value)) return 'integer';
+    return 'number';
+  }
   return typeof value;
 };
 
 function matchesType(value, expected) {
-  const actual = typeOf(value);
-  if (expected === 'number') return (actual === 'number' || actual === 'integer') && Number.isFinite(value);
-  return actual === expected;
+  if (expected === 'number') return typeof value === 'number' && Number.isFinite(value);
+  if (expected === 'integer') return typeof value === 'number' && Number.isInteger(value);
+  return typeOf(value) === expected;
 }
 
 function resolveRef(root, ref) {
@@ -82,7 +102,7 @@ function walk(schema, value, at, errors, root = schema) {
     if (schema.minLength !== undefined && value.length < schema.minLength) {
       errors.push(`${at} is shorter than ${schema.minLength}`);
     }
-    if (schema.pattern && !new RegExp(schema.pattern).test(value)) {
+    if (schema.pattern && !getCompiledPattern(schema.pattern).test(value)) {
       errors.push(`${at} does not match ${schema.pattern}`);
     }
   }
@@ -138,6 +158,12 @@ export function loadContractSchema(schemaName) {
   return schemaCache.get(schemaName);
 }
 
+export function validateAgainstSchema(value, schema, label = 'value') {
+  const errors = [];
+  walk(schema, value, label, errors, schema);
+  if (errors.length) throw new Error(`Contract validation failed:\n- ${errors.join('\n- ')}`);
+}
+
 export function validateWithContract(value, schemaName, label = '$') {
   const schema = loadContractSchema(schemaName);
   const errors = [];
@@ -146,10 +172,37 @@ export function validateWithContract(value, schemaName, label = '$') {
 }
 
 /**
- * Detect raw HTML tags embedded in structured JSON text fields (e.g. `<div>`, `<p>`, `<script>`, `<br/>`, `</span>`).
- * Plain mathematical/arrow prose (`n < 50`, `A < B`, `A → B`) is never flagged.
+ * Detect raw HTML/SVG tags embedded in structured JSON text fields (e.g. `<div>`, `<p>`, `<script>`, `<br/>`, `</span>`).
+ * Plain mathematical/arrow/placeholder prose (`n < 50`, `A < B`, `对比 <BrandA> 与 <BrandB>`) is never flagged.
  */
-const RAW_HTML_TAG_RE = /<\/?[a-zA-Z][a-zA-Z0-9-]*(?:\s+[^<>]*)?\/?>|<!--[\s\S]*?-->/;
+const KNOWN_HTML_TAGS = [
+  'a', 'abbr', 'address', 'applet', 'area', 'article', 'aside', 'audio',
+  'b', 'base', 'bdi', 'bdo', 'blink', 'blockquote', 'body', 'br', 'button',
+  'canvas', 'caption', 'center', 'circle', 'cite', 'code', 'col', 'colgroup',
+  'data', 'datalist', 'dd', 'defs', 'del', 'details', 'dfn', 'dialog', 'div', 'dl', 'dt',
+  'ellipse', 'em', 'embed',
+  'fieldset', 'figcaption', 'figure', 'font', 'footer', 'foreignobject', 'form', 'frame', 'frameset',
+  'g', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'head', 'header', 'hgroup', 'hr', 'html',
+  'i', 'iframe', 'img', 'input', 'ins',
+  'kbd',
+  'label', 'legend', 'li', 'line', 'lineargradient', 'link',
+  'main', 'map', 'mark', 'marquee', 'math', 'menu', 'meta', 'meter',
+  'nav', 'noscript',
+  'object', 'ol', 'optgroup', 'option', 'output',
+  'p', 'param', 'path', 'picture', 'polygon', 'polyline', 'pre', 'progress',
+  'q',
+  'radialgradient', 'rect', 'rp', 'rt', 'ruby',
+  's', 'samp', 'script', 'search', 'section', 'select', 'slot', 'small', 'source', 'span', 'stop', 'strong', 'style', 'sub', 'summary', 'sup', 'svg',
+  'table', 'tbody', 'td', 'template', 'text', 'textarea', 'tfoot', 'th', 'thead', 'time', 'title', 'tr', 'track', 'tspan',
+  'u', 'ul', 'use',
+  'var', 'video',
+  'wbr',
+].join('|');
+
+const RAW_HTML_TAG_RE = new RegExp(
+  `<\\/?(?:${KNOWN_HTML_TAGS})(?=[\\s/>])[^<>]*>|<!--[\\s\\S]*?-->`,
+  'i',
+);
 
 export function findRawHtmlInObject(node, at = '$', hits = []) {
   if (typeof node === 'string') {

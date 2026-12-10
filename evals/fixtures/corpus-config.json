@@ -3,7 +3,7 @@
     "dataset_id": "consumer-comments",
     "path": "corpus-sample.csv",
     "format": "csv",
-    "provenance": "primary",
+    "provenance": "source",
     "text_fields": ["content"],
     "locator_fields": ["commentId"],
     "actor_field": "nickname",

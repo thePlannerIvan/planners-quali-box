@@ -8,6 +8,7 @@
  * - group      语料归组（--by actor 说话者时间线；--by thread 回复父子链与成员互动深度）
  * - aggregate  编码聚合（校核 coded-corpus.jsonl 全部 record_id，计算频次/交叉表/互斥分区并输出 metrics-ledger.json）
  */
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { cliFail, intFlag, isBlank, parseStrictArgs, strFlag } from './cli-args.mjs';
@@ -97,7 +98,7 @@ export function loadJsonl(filePath, { requireRecordId = true } = {}) {
     cliFail(`找不到语料文件：${abs}`, 1);
   }
   const content = fs.readFileSync(abs, 'utf8');
-  const lines = content.split(/\r?\n/);
+  const lines = content.split(/\r\n|\n|\r/);
   const records = [];
   for (let i = 0; i < lines.length; i += 1) {
     const line = (i === 0 ? lines[i].replace(/^\uFEFF/, '') : lines[i]).trim();
@@ -110,6 +111,9 @@ export function loadJsonl(filePath, { requireRecordId = true } = {}) {
     }
     if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
       cliFail(`JSONL 第 ${i + 1} 行不是对象：${abs}`, 1);
+    }
+    if (obj.record_id !== undefined && obj.record_id !== null) {
+      obj.record_id = String(obj.record_id).trim();
     }
     if (requireRecordId && isBlank(obj.record_id)) {
       cliFail(`语料第 ${i + 1} 行缺少 record_id：${abs}`, 1);
@@ -250,7 +254,8 @@ const MINHASH_SEEDS = new Uint32Array([
 
 function extractShingleHashes(skeleton) {
   const n = skeleton.length;
-  const k = n < 14 ? 3 : 4;
+  // Consistent 3-char shingles across all lengths eliminate the k=3/k=4 similarity cliff at length 13 <-> 14.
+  const k = 3;
   if (n < k) return null;
   const set = new Set();
   for (let i = 0; i <= n - k; i += 1) {
@@ -987,22 +992,27 @@ function extractSnippet(text, start, end, radius = 40) {
   return `${prefix}${text.slice(lo, hi).replace(/\s+/g, ' ').trim()}${suffix}`;
 }
 
+function ensureGlobalRegex(regex) {
+  return regex.global ? regex : new RegExp(regex.source, `${regex.flags}g`);
+}
+
 function collectRegexMatches(haystack, regex, snippets, terms) {
-  const cloned = new RegExp(regex.source, regex.flags.includes('g') ? regex.flags : `${regex.flags}g`);
+  regex.lastIndex = 0;
   let matched = false;
   let m;
   let guard = 0;
-  while ((m = cloned.exec(haystack)) !== null && guard < 20) {
+  while ((m = regex.exec(haystack)) !== null && guard < 20) {
     matched = true;
     const hit = m[0];
     if (hit.length === 0) {
-      cloned.lastIndex += 1;
+      regex.lastIndex += 1;
       continue;
     }
     terms.add(hit);
     snippets.add(extractSnippet(haystack, m.index, m.index + hit.length));
     guard += 1;
   }
+  regex.lastIndex = 0;
   return matched;
 }
 
@@ -1043,6 +1053,15 @@ async function cmdSearch(argv) {
     }
   }
 
+  const preparedExcludes = excludes
+    .map((ex) => (caseSensitive ? ex : ex.toLowerCase()))
+    .filter(Boolean);
+  const preparedQueries = queries
+    .map((q) => ({ needle: caseSensitive ? q : q.toLowerCase(), length: q.length }))
+    .filter((q) => q.needle.length > 0);
+  const contrastiveRegex = contrastive ? ensureGlobalRegex(CONTRASTIVE_RE) : null;
+  const negationRegex = negation ? ensureGlobalRegex(NEGATION_RE) : null;
+
   const { abs, records } = loadJsonl(corpusPath);
   const matches = [];
 
@@ -1058,11 +1077,8 @@ async function cmdSearch(argv) {
     const haystack = inContext && context ? `${text}\n${context}` : text;
     const cmpHaystack = caseSensitive ? haystack : haystack.toLowerCase();
 
-    if (excludes.length > 0) {
-      const excluded = excludes.some((ex) => {
-        const needle = caseSensitive ? ex : ex.toLowerCase();
-        return needle && cmpHaystack.includes(needle);
-      });
+    if (preparedExcludes.length > 0) {
+      const excluded = preparedExcludes.some((needle) => cmpHaystack.includes(needle));
       if (excluded) continue;
     }
 
@@ -1071,10 +1087,8 @@ async function cmdSearch(argv) {
 
     if (queries.length > 0) {
       let queryHit = false;
-      for (const q of queries) {
-        const needle = caseSensitive ? q : q.toLowerCase();
-        if (!needle) continue;
-        const pos = cmpHaystack.indexOf(needle);
+      for (const q of preparedQueries) {
+        const pos = cmpHaystack.indexOf(q.needle);
         if (pos >= 0) {
           queryHit = true;
           terms.add(haystack.slice(pos, pos + q.length));
@@ -1087,11 +1101,11 @@ async function cmdSearch(argv) {
     if (userRegex) {
       if (!collectRegexMatches(haystack, userRegex, snippets, terms)) continue;
     }
-    if (contrastive) {
-      if (!collectRegexMatches(haystack, CONTRASTIVE_RE, snippets, terms)) continue;
+    if (contrastiveRegex) {
+      if (!collectRegexMatches(haystack, contrastiveRegex, snippets, terms)) continue;
     }
-    if (negation) {
-      if (!collectRegexMatches(haystack, NEGATION_RE, snippets, terms)) continue;
+    if (negationRegex) {
+      if (!collectRegexMatches(haystack, negationRegex, snippets, terms)) continue;
     }
 
     if (snippets.size === 0 && text.trim()) {
@@ -1489,6 +1503,13 @@ function slugToken(value) {
   return cleaned || 'item';
 }
 
+function deterministicSlugKey(value) {
+  const raw = String(value ?? '');
+  const slug = slugToken(raw);
+  const hash = crypto.createHash('sha256').update(raw, 'utf8').digest('hex').slice(0, 8);
+  return `${slug}-${hash}`;
+}
+
 function formatPercentage(numerator, denominator) {
   if (!denominator) return { value: 0, display: '0%' };
   const pct = Math.round((numerator / denominator) * 1000) / 10;
@@ -1540,7 +1561,8 @@ async function cmdAggregate(argv) {
 
   const corpusById = new Map();
   for (const rec of corpusRecords) {
-    corpusById.set(rec.record_id, rec);
+    const rid = String(rec.record_id).trim();
+    corpusById.set(rid, rec);
   }
 
   // 强校验：coded-corpus.jsonl 中的每条 record_id 必须存在于 normalized-corpus.jsonl 且不重复
@@ -1549,6 +1571,7 @@ async function cmdAggregate(argv) {
   const unknownIds = [];
   for (const row of codedRecords) {
     const rid = String(row.record_id).trim();
+    row.record_id = rid;
     if (seenCodedIds.has(rid)) duplicateIds.push(rid);
     seenCodedIds.add(rid);
     if (!corpusById.has(rid)) unknownIds.push(rid);
@@ -1569,19 +1592,20 @@ async function cmdAggregate(argv) {
   const validItems = [];
 
   for (const row of codedRecords) {
+    const rid = String(row.record_id).trim();
     const rawVal = getFieldValue(row, byField);
     const { labels, isArray } = extractLabels(rawVal);
     if (isArray) sawArrayField = true;
     if (labels.length === 0) {
       uncodedCount += 1;
       if (includeUncoded) {
-        validItems.push({ row, corpusRec: corpusById.get(row.record_id), labels: ['(uncoded)'] });
+        validItems.push({ row, recordId: rid, corpusRec: corpusById.get(rid), labels: ['(uncoded)'] });
         if (maxLabelsPerRecord < 1) maxLabelsPerRecord = 1;
       }
       continue;
     }
     if (labels.length > maxLabelsPerRecord) maxLabelsPerRecord = labels.length;
-    validItems.push({ row, corpusRec: corpusById.get(row.record_id), labels });
+    validItems.push({ row, recordId: rid, corpusRec: corpusById.get(rid), labels });
   }
 
   const denominator = validItems.length;
@@ -1599,7 +1623,7 @@ async function cmdAggregate(argv) {
         categoryMap.set(label, bucket);
       }
       bucket.count += 1;
-      if (bucket.sample_record_ids.length < maxIds) bucket.sample_record_ids.push(item.row.record_id);
+      if (bucket.sample_record_ids.length < maxIds) bucket.sample_record_ids.push(item.recordId);
     }
   }
 
@@ -1652,7 +1676,7 @@ async function cmdAggregate(argv) {
           rBucket.byLabel.set(label, cell);
         }
         cell.count += 1;
-        if (cell.sample_record_ids.length < maxIds) cell.sample_record_ids.push(item.row.record_id);
+        if (cell.sample_record_ids.length < maxIds) cell.sample_record_ids.push(item.recordId);
       }
     }
 
@@ -1717,14 +1741,16 @@ async function cmdAggregate(argv) {
   }
 
   if (crossTab) {
+    const crossFieldKey = deterministicSlugKey(crossField);
     for (const rk of crossTab.rows) {
       const rowData = crossTab.cells[rk];
-      const crossPartId = partitionId ? `${partitionId}__${slugToken(crossField)}-${slugToken(rk)}` : null;
+      const rkKey = deterministicSlugKey(rk);
+      const crossPartId = partitionId ? `${partitionId}__${crossFieldKey}__${rkKey}` : null;
       for (const col of crossTab.cols) {
         const cell = rowData.counts[col];
         if (!crossPartId && cell.count === 0) continue;
         generatedMetrics.push({
-          metric_id: makeMetricId([prefix, crossField, rk, col]),
+          metric_id: makeMetricId([prefix, crossField, rkKey, col]),
           label: `${rk} × ${col}`,
           numerator: cell.count,
           denominator: cell.denominator,
@@ -1742,15 +1768,15 @@ async function cmdAggregate(argv) {
   let writtenLedgerPath = null;
   if (outPath) {
     const absOut = path.resolve(outPath);
-    let existingDoc = { schema_version: '1.0', metrics: [] };
+    let existingDoc = { schema_version: '2.0', metrics: [] };
     if (fs.existsSync(absOut)) {
       try {
         const parsedExisting = JSON.parse(fs.readFileSync(absOut, 'utf8'));
         if (Array.isArray(parsedExisting)) {
-          existingDoc = { schema_version: '1.0', metrics: parsedExisting };
+          existingDoc = { schema_version: '2.0', metrics: parsedExisting };
         } else if (parsedExisting && typeof parsedExisting === 'object') {
           existingDoc = {
-            schema_version: parsedExisting.schema_version || '1.0',
+            schema_version: parsedExisting.schema_version || '2.0',
             ...parsedExisting,
             metrics: Array.isArray(parsedExisting.metrics) ? parsedExisting.metrics : [],
           };

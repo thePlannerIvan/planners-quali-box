@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * 防回退守卫：本 Skill 的 CP0 方案协商留在纯对话中，严禁内嵌审阅桥、CP0 表单或自起服务器。
+ * 防回退守卫：本 Skill 的方案确认（Plan Sign-off）协商留在纯对话中，严禁内嵌审阅桥、静态确认表单或自起服务器。
  *
  * 精准收窄范围（v3）：
  *  - 硬红阻断：内嵌审阅桥注入点（`{{REVIEW_BRIDGE}}` / `ReviewBridge` / `review-bridge`）、
  *    内嵌审阅面契约（`review-surface` / `writeSurface`）、自起审阅服务器（`review-host.mjs` /
- *    `serve-review.mjs` / `createServer` / `.listen`）及 CP0 静态表单/收件反馈文件；
+ *    `serve-review.mjs` / `createServer` / `.listen`）及静态确认表单/收件反馈文件；
  *  - 明确放行：成品静态 `report.html` 的 `<meta name="artifact-version">` 版本锚点，以及文档中
  *    关于交付后可选用外部 `open-artifact` 空间批注并回写 `report-spec.json` 重编译的规程说明；
  *  - 沙箱清洁：报告外壳与脚本已彻底移除 `localStorage` / `sessionStorage`，确保零沙箱软提示。
@@ -21,7 +21,7 @@ const SKIP_DIRS = new Set(['.git', 'node_modules', '__pycache__']);
 const TEXT_EXT = new Set(['.mjs', '.js', '.cjs', '.json', '.md', '.html', '.css', '.py', '.txt', '.jsonl']);
 const SELF = path.relative(root, fileURLToPath(import.meta.url));
 
-// 硬红：内嵌审阅桥、CP0 确认表单、收件文件或自起服务器一出现即红
+// 硬红：内嵌审阅桥、静态确认表单、收件文件或自起服务器一出现即红
 const MARKERS = [
   { pattern: /\{\{REVIEW_BRIDGE\}\}/, why: '内嵌审阅桥注入点（本 Skill 不内嵌审阅桥）' },
   { pattern: /\bReviewBridge\b/, why: '内嵌公共桥全局对象' },
@@ -30,7 +30,7 @@ const MARKERS = [
   { pattern: /\bwriteSurface\b/, why: '内嵌审阅面生命周期 API' },
   { pattern: /(review-host|serve-review|review-inbox)\.mjs/, why: '内嵌或自起审阅宿主服务器' },
   { pattern: /\bcreateServer\b|\.listen\s*\(/, why: '脚本/页面禁止自起本地 HTTP 服务器' },
-  { pattern: /\bconfirmation-record\b|cp0[-_]form|反馈文件|反馈词表/, why: 'CP0 静态确认表单或收件反馈文件' },
+  { pattern: /\bconfirmation-record\b|cp[0][-_]form|反馈文件|反馈词表/, why: '静态方案确认表单或收件反馈文件' },
 ];
 
 // 沙箱清洁提醒：静态 HTML 不应调用 web storage（否则在不透明帧下抛异常）
@@ -90,11 +90,11 @@ if (advisories.length) {
   for (const a of advisories) console.log(`  ${a.rel}:${a.line}  [${a.why}]`);
 }
 if (reds.length) {
-  console.error('FAIL 扫描到内嵌审阅缝/CP0表单/自起服务器标志物：');
+  console.error('FAIL 扫描到内嵌审阅缝/静态确认表单/自起服务器标志物：');
   for (const red of reds) {
     console.error(`  ${red.rel}${red.line ? `:${red.line}` : ''}  [${red.why}]`);
     if (red.text) console.error(`      ${red.text}`);
   }
   process.exit(1);
 }
-console.log(`PASS no embedded review surface (scanned whole Skill tree; zero bridge/CP0-form/self-hosted-server; advisory ${advisories.length})`);
+console.log(`PASS no embedded review surface (scanned whole Skill tree; zero bridge/static-signoff-form/self-hosted-server; advisory ${advisories.length})`);

@@ -1,4 +1,9 @@
 /**
+ * ADR-0019 Sibling Sync Pair [visual-smoke]:
+ *   - 01-data-analysis/planners-quali-box/scripts/lib/visual-smoke-core.mjs
+ *   - 01-data-analysis/planners-quanti-box/scripts/lib/visual-smoke-core.mjs
+ * Cross-repo parity test: _maintenance/test_shared_primitives_parity.mjs
+ *
  * Single-session headless Chromium visual & DOM audit deep module (`quali.mjs visual-smoke`).
  *
  * Checks:
@@ -70,34 +75,16 @@ async function loadPlaywright() {
   );
 }
 
-export async function runVisualSmokeCommand(argv) {
-  const parsed = parseStrictArgs(argv, {
-    booleans: ['--print-png', '--no-pdf'],
-    values: ['--out', '--prefix', '--scale'],
-  });
-  if (parsed.help) return { code: 0, stdout: VISUAL_SMOKE_HELP.trimEnd() };
-
-  const htmlArg = parsed.positionals[0];
-  if (!htmlArg) {
-    cliFail('用法：node quali.mjs visual-smoke <report.html> [output-dir] [--prefix <name>] [--print-png]');
-  }
-
-  const htmlPath = path.resolve(htmlArg);
-  if (!fs.existsSync(htmlPath)) {
-    cliFail(`找不到报告文件：${htmlPath}`, 2);
-  }
-  const outputDirArg = strFlag(parsed.flags, '--out') ?? parsed.positionals[1];
-  const outputDir = path.resolve(outputDirArg ?? path.dirname(htmlPath));
-  const prefix = strFlag(parsed.flags, '--prefix') ?? 'report';
-  const scaleRaw = Number(strFlag(parsed.flags, '--scale') ?? '2');
-  const deviceScaleFactor = Number.isFinite(scaleRaw) && scaleRaw >= 1 && scaleRaw <= 3 ? scaleRaw : 2;
-  const emitPrintPng = Boolean(parsed.flags['--print-png']);
-  const skipPdf = Boolean(parsed.flags['--no-pdf']);
-
+async function auditQualiReportWithBrowser(browser, {
+  htmlPath,
+  outputDir,
+  prefix = 'report',
+  deviceScaleFactor = 2,
+  emitPrintPng = false,
+  skipPdf = false,
+  captureScreenshots = true,
+}) {
   fs.mkdirSync(outputDir, { recursive: true });
-
-  const chromium = await loadPlaywright();
-  const browser = await chromium.launch({ headless: true });
   const fileUrl = pathToFileURL(htmlPath).href;
   const failures = [];
   const consoleErrors = [];
@@ -105,11 +92,16 @@ export async function runVisualSmokeCommand(argv) {
   let audit = {};
   const artifacts = {};
 
+  const desktop = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+    deviceScaleFactor,
+  });
+  const mobile = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor,
+  });
+
   try {
-    const desktop = await browser.newPage({
-      viewport: { width: 1440, height: 900 },
-      deviceScaleFactor,
-    });
     desktop.on('console', (msg) => {
       if (msg.type() === 'error') consoleErrors.push(msg.text());
     });
@@ -118,9 +110,12 @@ export async function runVisualSmokeCommand(argv) {
     });
 
     await desktop.goto(fileUrl, { waitUntil: 'load' });
-    const desktopPng = path.join(outputDir, `${prefix}-desktop.png`);
-    await desktop.screenshot({ path: desktopPng, fullPage: false });
-    artifacts.desktop_png = desktopPng;
+    await desktop.evaluate(() => document.fonts?.ready);
+    if (captureScreenshots) {
+      const desktopPng = path.join(outputDir, `${prefix}-desktop.png`);
+      await desktop.screenshot({ path: desktopPng, fullPage: false });
+      artifacts.desktop_png = desktopPng;
+    }
 
     audit = await desktop.evaluate(() => {
       const answer = document.querySelector('#answer');
@@ -139,16 +134,85 @@ export async function runVisualSmokeCommand(argv) {
       const bodyText = document.body.innerText || '';
       const unresolvedMatch = bodyText.match(/\{\{[A-Z0-9_]+\}\}|\bNaN\b|\bInfinity\b|\bundefined\b|\[object Object\]/);
 
+      const isObliqueRotation = (el) => {
+        const tf = el.getAttribute('transform') || '';
+        const m = tf.match(/rotate\(\s*([-+]?\d*\.?\d+)/i);
+        if (!m) return false;
+        const deg = Math.abs(parseFloat(m[1])) % 90;
+        return deg > 1 && deg < 89;
+      };
+
       const svgDiagrams = [...document.querySelectorAll('svg.method-svg')].map((svg) => {
-        const r = svg.getBoundingClientRect();
+        const sr = svg.getBoundingClientRect();
         const marks = svg.querySelectorAll('rect,circle,path,line,polygon,polyline').length;
+        const clippedTexts = [];
+        const overlappingTexts = [];
+        if (sr.width > 0 && sr.height > 0) {
+          const visibleTexts = [];
+          for (const t of svg.querySelectorAll('text')) {
+            const content = (t.textContent || '').trim();
+            if (!content) continue;
+            const cs = getComputedStyle(t);
+            if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) continue;
+            const tr = t.getBoundingClientRect();
+            if (tr.width <= 0 || tr.height <= 0) continue;
+            const shortText = content.slice(0, 32);
+            visibleTexts.push({
+              text: shortText,
+              rect: tr,
+              oblique: isObliqueRotation(t),
+            });
+            if (tr.left < sr.left - 4 || tr.right > sr.right + 4 || tr.top < sr.top - 4 || tr.bottom > sr.bottom + 4) {
+              clippedTexts.push({
+                text: shortText,
+                left_diff: Math.round(tr.left - sr.left),
+                right_diff: Math.round(tr.right - sr.right),
+                top_diff: Math.round(tr.top - sr.top),
+                bottom_diff: Math.round(tr.bottom - sr.bottom),
+              });
+            }
+          }
+          for (let aIdx = 0; aIdx < visibleTexts.length; aIdx += 1) {
+            for (let bIdx = aIdx + 1; bIdx < visibleTexts.length; bIdx += 1) {
+              const ta = visibleTexts[aIdx];
+              const tb = visibleTexts[bIdx];
+              const overlapX = Math.min(ta.rect.right, tb.rect.right) - Math.max(ta.rect.left, tb.rect.left);
+              const overlapY = Math.min(ta.rect.bottom, tb.rect.bottom) - Math.max(ta.rect.top, tb.rect.top);
+              const minOverlap = ta.oblique && tb.oblique ? 10 : 2;
+              if (overlapX > minOverlap && overlapY > minOverlap) {
+                overlappingTexts.push({
+                  a: ta.text,
+                  b: tb.text,
+                  overlap_x: Math.round(overlapX),
+                  overlap_y: Math.round(overlapY),
+                });
+              }
+            }
+          }
+        }
         return {
           diagram: svg.getAttribute('data-diagram') || 'unnamed',
-          width: Math.round(r.width),
-          height: Math.round(r.height),
+          width: Math.round(sr.width),
+          height: Math.round(sr.height),
           marks,
+          clipped_texts: clippedTexts,
+          overlapping_texts: overlappingTexts,
         };
       });
+
+      const duplicateSvgIds = [];
+      const svgIdMap = new Map();
+      for (const el of document.querySelectorAll('svg [id], svg[id]')) {
+        const id = el.getAttribute('id');
+        if (!id) continue;
+        const entry = svgIdMap.get(id) || { id, count: 0, tags: [] };
+        entry.count += 1;
+        entry.tags.push(el.tagName);
+        svgIdMap.set(id, entry);
+      }
+      for (const entry of svgIdMap.values()) {
+        if (entry.count > 1) duplicateSvgIds.push(entry);
+      }
 
       // Detect decorative border-left accent strips (border-left >= 2px without matching top/right/bottom)
       const borderLeftViolations = [];
@@ -197,6 +261,7 @@ export async function runVisualSmokeCommand(argv) {
           .filter((value) => /^https?:/i.test(value)),
         unresolved_token: unresolvedMatch ? unresolvedMatch[0] : null,
         svg_diagrams: svgDiagrams,
+        duplicate_svg_ids: duplicateSvgIds,
         border_left_violations: borderLeftViolations,
         horizontal_overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 2,
         overflowing_elements: overflowing,
@@ -205,29 +270,31 @@ export async function runVisualSmokeCommand(argv) {
 
     // Capture focused method structural diagram section AFTER first-screen evaluation
     // Temporarily hide fixed watermark ONLY during the element crop so it doesn't clip across a diagram corner
-    const methodLocator = desktop.locator('section[id^="method-"]').first();
-    const diagramPng = path.join(outputDir, `${prefix}-method-diagram.png`);
-    await desktop.evaluate(() => {
-      const wm = document.querySelector('.watermark');
-      if (wm) wm.style.visibility = 'hidden';
-    });
-    if ((await methodLocator.count()) > 0) {
-      await methodLocator.scrollIntoViewIfNeeded();
-      await methodLocator.screenshot({ path: diagramPng });
-      artifacts.method_diagram_png = diagramPng;
-    } else {
-      const fallbackFrame = desktop.locator('.diagram-frame').first();
-      if ((await fallbackFrame.count()) > 0) {
-        await fallbackFrame.scrollIntoViewIfNeeded();
-        await fallbackFrame.screenshot({ path: diagramPng });
+    if (captureScreenshots) {
+      const methodLocator = desktop.locator('section[id^="method-"]').first();
+      const diagramPng = path.join(outputDir, `${prefix}-method-diagram.png`);
+      await desktop.evaluate(() => {
+        const wm = document.querySelector('.watermark');
+        if (wm) wm.style.visibility = 'hidden';
+      });
+      if ((await methodLocator.count()) > 0) {
+        await methodLocator.scrollIntoViewIfNeeded();
+        await methodLocator.screenshot({ path: diagramPng });
         artifacts.method_diagram_png = diagramPng;
+      } else {
+        const fallbackFrame = desktop.locator('.diagram-frame').first();
+        if ((await fallbackFrame.count()) > 0) {
+          await fallbackFrame.scrollIntoViewIfNeeded();
+          await fallbackFrame.screenshot({ path: diagramPng });
+          artifacts.method_diagram_png = diagramPng;
+        }
       }
+      await desktop.evaluate(() => {
+        const wm = document.querySelector('.watermark');
+        if (wm) wm.style.visibility = '';
+        window.scrollTo({ top: 0, behavior: 'instant' });
+      });
     }
-    await desktop.evaluate(() => {
-      const wm = document.querySelector('.watermark');
-      if (wm) wm.style.visibility = '';
-      window.scrollTo({ top: 0, behavior: 'instant' });
-    });
 
     // Toggle nav closed and verify no overflow in collapsed desktop state either
     await desktop.click('#navToggle');
@@ -252,7 +319,7 @@ export async function runVisualSmokeCommand(argv) {
     });
     audit.print = printAudit;
 
-    if (emitPrintPng) {
+    if (captureScreenshots && emitPrintPng) {
       const printPng = path.join(outputDir, `${prefix}-print.png`);
       await desktop.screenshot({ path: printPng, fullPage: false });
       artifacts.print_png = printPng;
@@ -264,10 +331,6 @@ export async function runVisualSmokeCommand(argv) {
     }
 
     // Mobile 390x844 audit
-    const mobile = await browser.newPage({
-      viewport: { width: 390, height: 844 },
-      deviceScaleFactor,
-    });
     mobile.on('console', (msg) => {
       if (msg.type() === 'error') consoleErrors.push(`[mobile] ${msg.text()}`);
     });
@@ -275,9 +338,11 @@ export async function runVisualSmokeCommand(argv) {
       pageErrors.push(`[mobile] ${String(err?.message || err)}`);
     });
     await mobile.goto(fileUrl, { waitUntil: 'load' });
-    const mobilePng = path.join(outputDir, `${prefix}-mobile.png`);
-    await mobile.screenshot({ path: mobilePng, fullPage: false });
-    artifacts.mobile_png = mobilePng;
+    if (captureScreenshots) {
+      const mobilePng = path.join(outputDir, `${prefix}-mobile.png`);
+      await mobile.screenshot({ path: mobilePng, fullPage: false });
+      artifacts.mobile_png = mobilePng;
+    }
 
     const mobileEval = await mobile.evaluate(() => ({
       nav_closed_default: !document.body.classList.contains('nav-open'),
@@ -286,7 +351,8 @@ export async function runVisualSmokeCommand(argv) {
     audit.mobile_nav_closed_default = mobileEval.nav_closed_default;
     audit.mobile_horizontal_overflow = mobileEval.horizontal_overflow;
   } finally {
-    await browser.close();
+    await desktop.close();
+    await mobile.close();
   }
 
   audit.console_errors = consoleErrors;
@@ -315,6 +381,17 @@ export async function runVisualSmokeCommand(argv) {
   if (audit.svg_diagrams.some((d) => d.width < 200 || d.height < 70 || d.marks === 0)) {
     failures.push('collapsed or empty method SVG diagram detected');
   }
+  for (const d of audit.svg_diagrams) {
+    if (d.clipped_texts?.length) {
+      failures.push(`diagram ${d.diagram} has clipped SVG labels: ${d.clipped_texts.map((x) => `${x.text}(L:${x.left_diff},R:${x.right_diff},T:${x.top_diff},B:${x.bottom_diff})`).join(', ')}`);
+    }
+    if (d.overlapping_texts?.length) {
+      failures.push(`diagram ${d.diagram} has overlapping SVG labels: ${d.overlapping_texts.map((x) => `"${x.a}"×"${x.b}"(${x.overlap_x}x${x.overlap_y}px)`).join(', ')}`);
+    }
+  }
+  if (audit.duplicate_svg_ids?.length) {
+    failures.push(`duplicate SVG element IDs: ${audit.duplicate_svg_ids.map((d) => `${d.id}×${d.count}`).join(', ')}`);
+  }
   if (consoleErrors.length) failures.push(`console errors: ${consoleErrors.join(' | ')}`);
   if (pageErrors.length) failures.push(`page errors: ${pageErrors.join(' | ')}`);
 
@@ -328,12 +405,89 @@ export async function runVisualSmokeCommand(argv) {
     status: failures.length ? 'FAIL' : 'PASS',
   };
   fs.writeFileSync(reviewPath, `${JSON.stringify(result, null, 2)}\n`, 'utf8');
+  return { reviewPath, result };
+}
 
-  if (failures.length) {
+export async function runVisualSmokeBatch(targets, {
+  deviceScaleFactor = 2,
+  emitPrintPng = false,
+  skipPdf = true,
+  captureScreenshots = true,
+} = {}) {
+  const chromium = await loadPlaywright();
+  const browser = await chromium.launch({ headless: true });
+  const results = [];
+  try {
+    for (const target of targets) {
+      const htmlPath = path.resolve(target.htmlPath);
+      if (!fs.existsSync(htmlPath)) {
+        throw new Error(`找不到报告文件：${htmlPath}`);
+      }
+      const outputDir = path.resolve(target.outputDir ?? path.dirname(htmlPath));
+      const { reviewPath, result } = await auditQualiReportWithBrowser(browser, {
+        htmlPath,
+        outputDir,
+        prefix: target.prefix ?? 'report',
+        deviceScaleFactor,
+        emitPrintPng,
+        skipPdf: target.skipPdf ?? skipPdf,
+        captureScreenshots: target.captureScreenshots ?? captureScreenshots,
+      });
+      results.push({ id: target.id ?? path.basename(path.dirname(htmlPath)), reviewPath, ...result });
+    }
+  } finally {
+    await browser.close();
+  }
+  return results;
+}
+
+export async function runVisualSmokeCommand(argv) {
+  const parsed = parseStrictArgs(argv, {
+    booleans: ['--print-png', '--no-pdf'],
+    values: ['--out', '--prefix', '--scale'],
+  });
+  if (parsed.help) return { code: 0, stdout: VISUAL_SMOKE_HELP.trimEnd() };
+
+  const htmlArg = parsed.positionals[0];
+  if (!htmlArg) {
+    cliFail('用法：node quali.mjs visual-smoke <report.html> [output-dir] [--prefix <name>] [--print-png]');
+  }
+
+  const htmlPath = path.resolve(htmlArg);
+  if (!fs.existsSync(htmlPath)) {
+    cliFail(`找不到报告文件：${htmlPath}`, 2);
+  }
+  const outputDirArg = strFlag(parsed.flags, '--out') ?? parsed.positionals[1];
+  const outputDir = path.resolve(outputDirArg ?? path.dirname(htmlPath));
+  const prefix = strFlag(parsed.flags, '--prefix') ?? 'report';
+  const scaleRaw = Number(strFlag(parsed.flags, '--scale') ?? '2');
+  const deviceScaleFactor = Number.isFinite(scaleRaw) && scaleRaw >= 1 && scaleRaw <= 3 ? scaleRaw : 2;
+  const emitPrintPng = Boolean(parsed.flags['--print-png']);
+  const skipPdf = Boolean(parsed.flags['--no-pdf']);
+
+  const chromium = await loadPlaywright();
+  const browser = await chromium.launch({ headless: true });
+  let reviewPath;
+  let result;
+  try {
+    ({ reviewPath, result } = await auditQualiReportWithBrowser(browser, {
+      htmlPath,
+      outputDir,
+      prefix,
+      deviceScaleFactor,
+      emitPrintPng,
+      skipPdf,
+      captureScreenshots: true,
+    }));
+  } finally {
+    await browser.close();
+  }
+
+  if (result.failures.length) {
     return {
       code: 1,
       stdout: JSON.stringify(result, null, 2),
-      stderr: failures.map((item) => `FAIL ${item}`).join('\n'),
+      stderr: result.failures.map((item) => `FAIL ${item}`).join('\n'),
     };
   }
   return {
@@ -343,7 +497,7 @@ export async function runVisualSmokeCommand(argv) {
       command: 'visual-smoke',
       status: 'PASS',
       review_json: reviewPath,
-      artifacts,
+      artifacts: result.artifacts,
     }, null, 2),
   };
 }

@@ -25,7 +25,7 @@ function run(script, args, expectedStatus = 0) {
 }
 
 try {
-  // 1. quali.mjs ingest -> normalized-corpus.jsonl + source-index/2.1.0
+  // 1. quali.mjs ingest -> normalized-corpus.jsonl + source-index/3.0.0
   const preparedDir = path.join(temp, 'prepared');
   run('quali.mjs', ['ingest', fixture('corpus-config.json'), preparedDir]);
   const prepared = fs.readFileSync(path.join(preparedDir, 'normalized-corpus.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
@@ -33,11 +33,11 @@ try {
     throw new Error('quali ingest did not preserve stable logical record_id and file-level source_id');
   }
   const preparedSourceIndex = JSON.parse(fs.readFileSync(path.join(preparedDir, 'source-index.json'), 'utf8'));
-  if (preparedSourceIndex.contract_version !== 'source-index/2.1.0') {
-    throw new Error(`expected contract_version source-index/2.1.0, got ${preparedSourceIndex.contract_version}`);
+  if (preparedSourceIndex.contract_version !== 'source-index/3.0.0') {
+    throw new Error(`expected contract_version source-index/3.0.0, got ${preparedSourceIndex.contract_version}`);
   }
-  if (preparedSourceIndex.sources[0]?.provenance !== 'primary') {
-    throw new Error(`expected explicit primary provenance, got ${preparedSourceIndex.sources[0]?.provenance}`);
+  if (preparedSourceIndex.sources[0]?.provenance !== 'source') {
+    throw new Error(`expected explicit source provenance, got ${preparedSourceIndex.sources[0]?.provenance}`);
   }
   if (!/^[a-f0-9]{64}$/.test(preparedSourceIndex.index_sha256 || '')) {
     throw new Error(`expected stamped index_sha256 from planners-fact-check, got ${preparedSourceIndex.index_sha256}`);
@@ -63,24 +63,24 @@ try {
   run('quali.mjs', ['ingest', invalidProvCfg, path.join(temp, 'out-invalid-prov')], 1);
 
   const flagProvDir = path.join(temp, 'out-flag-prov');
-  run('quali.mjs', ['ingest', missingProvCfg, flagProvDir, '--provenance', 'secondary']);
+  run('quali.mjs', ['ingest', missingProvCfg, flagProvDir, '--provenance', 'unverified_summary']);
   const flagProvIdx = JSON.parse(fs.readFileSync(path.join(flagProvDir, 'source-index.json'), 'utf8'));
-  if (flagProvIdx.sources[0]?.provenance !== 'secondary') {
-    throw new Error(`expected --provenance secondary, got ${flagProvIdx.sources[0]?.provenance}`);
+  if (flagProvIdx.sources[0]?.provenance !== 'unverified_summary') {
+    throw new Error(`expected --provenance unverified_summary, got ${flagProvIdx.sources[0]?.provenance}`);
   }
 
   // 3. Non-full (partial / sampled) blind_spots[] schema & validation tests
   const factCheckCli = moduleScript('planners-fact-check', 'scripts/fact-check.mjs');
   const badBlindCfg = path.join(temp, 'bad-blind-config.json');
   fs.writeFileSync(badBlindCfg, JSON.stringify({
-    datasets: [{ ...baseDataset, provenance: 'primary', coverage_status: 'partial', read_scope: '前 2 条' }],
+    datasets: [{ ...baseDataset, provenance: 'source', coverage_status: 'partial', read_scope: '前 2 条' }],
     blind_spots: [{ dataset: 'corpus-sample.csv', reason: '缺 gap_scope 和 impact' }],
   }));
   run('quali.mjs', ['ingest', badBlindCfg, path.join(temp, 'out-bad-blind')], 1);
 
   for (const [status, prov, scopeRead, blindEntry] of [
-    ['partial', 'secondary', '仅前 2 条评论', { dataset: 'corpus-sample.csv', gap_scope: '第 3 条起未读取', reason: '先导截断', impact: '长尾观点可能遗漏' }],
-    ['sampled', 'press', '按热度分层抽样 2 条', { dataset: 'consumer-comments', gap_scope: '低赞评论未抽中', reason: '分层抽样控制体量', impact: '沉默群体比例不可外推' }],
+    ['partial', 'source', '仅前 2 条评论', { dataset: 'corpus-sample.csv', gap_scope: '第 3 条起未读取', reason: '先导截断', impact: '长尾观点可能遗漏' }],
+    ['sampled', 'source', '按热度分层抽样 2 条', { dataset: 'consumer-comments', gap_scope: '低赞评论未抽中', reason: '分层抽样控制体量', impact: '沉默群体比例不可外推' }],
   ]) {
     const cfgPath = path.join(temp, `${status}-config.json`);
     const outDir = path.join(temp, `out-${status}`);
@@ -91,7 +91,7 @@ try {
     run('quali.mjs', ['ingest', cfgPath, outDir]);
     const idxPath = path.join(outDir, 'source-index.json');
     const idx = JSON.parse(fs.readFileSync(idxPath, 'utf8'));
-    if (idx.contract_version !== 'source-index/2.1.0') throw new Error(`${status}: expected 2.1.0`);
+    if (idx.contract_version !== 'source-index/3.0.0') throw new Error(`${status}: expected 3.0.0`);
     if (idx.sources[0]?.provenance !== prov) throw new Error(`${status}: expected provenance ${prov}`);
     if (idx.sources[0]?.coverage?.read_scope !== scopeRead) throw new Error(`${status}: expected read_scope ${scopeRead}`);
     const spot = idx.blind_spots?.[0];
@@ -116,7 +116,7 @@ try {
   run('quali.mjs', ['render', runDir]);
   run('quali.mjs', ['check', runDir, '--no-register-handoff']);
 
-  // Also verify quali.mjs check passes with non-full (partial) source-index/2.1.0 after re-rendering blind spots
+  // Also verify quali.mjs check passes with non-full (partial) source-index/3.0.0 after re-rendering blind spots
   fs.copyFileSync(path.join(temp, 'out-partial', 'source-index.json'), path.join(runDir, 'source-index.json'));
   run('quali.mjs', ['render', runDir]);
   run('quali.mjs', ['check', runDir, '--no-register-handoff']);
@@ -169,12 +169,13 @@ try {
     throw new Error(`rendered report.html missing canonical watermark ${CANONICAL_WATERMARK}`);
   }
 
-  // assembleReport refuses unresolved placeholders and external deps without writing disk
+  // assembleReport refuses unresolved shell placeholders and external deps without writing disk
   const baseFrame = '<!doctype html><html><head><style>@media print{}</style></head><body><main id="answer">{{REPORT_DECK}}{{LIMITATIONS}}</main></body></html>';
+  const brokenFrame = '<!doctype html><html><head><style>@media print{}</style></head><body><main id="answer">{{REPORT_DECK}}{{UNRESOLVED_KEY}}{{LIMITATIONS}}</main></body></html>';
   const neverWrittenUnresolved = path.join(temp, 'never-written-unresolved.html');
   const unresolvedRes = assembleReport({
-    frameHtml: baseFrame,
-    placeholders: { REPORT_DECK: 'Broken {{UNRESOLVED_KEY}}', LIMITATIONS: 'ok' },
+    frameHtml: brokenFrame,
+    placeholders: { REPORT_DECK: 'ok', LIMITATIONS: 'ok' },
     outPath: neverWrittenUnresolved,
   });
   if (unresolvedRes.valid || fs.existsSync(neverWrittenUnresolved)) {

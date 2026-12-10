@@ -65,8 +65,8 @@ _Avoid_: 同作者刷条数、高赞单条定论
 _Avoid_: 手工双写报告、直接热修 HTML
 
 **可继承的分析结果（verified_analysis）**:
-经`门禁（Gate）`校验通过后登记回`来源台账（Source Index）`的结构化定性分析结果与证据集合，显式绑定上游原始 `source_id` 并继承上游`来源等级（Provenance）`上限与全部未读盲区，供定量箱及下游提案与逐页核查直接承接。
-_Avoid_: 二次摘要（`summary`）、普通二手报告、孤立中间稿
+经`门禁（Gate）`校验通过后登记回`来源台账（Source Index）`（`source-index/3.0.0`）的结构化定性分析结果与证据集合，签发血统等级 `verified_derived`（若上游混入 `unverified_summary` 则按最差兜底降级为 `unverified_summary`），显式绑定可读上游 `source_id` 并继承全部未读盲区，供定量箱及下游提案与逐页核查直接承接。
+_Avoid_: 无原件摘要（`unverified_summary`）、旧四级枚举（`primary`/`secondary`/`press`/`summary`）、孤立中间稿
 
 **门禁（Gate）**:
 交付前经 `quali.mjs check` 执行的确定性阻断检查，覆盖来源台账、逐字回溯、独立来源、反证、指标复算与双格式一致闭环，全部通过后才放行交付。

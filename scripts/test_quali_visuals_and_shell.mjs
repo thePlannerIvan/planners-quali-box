@@ -14,6 +14,9 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { runVisualSmokeBatch } from './lib/visual-smoke-core.mjs';
+import { escXml, renderHorizontalBarChartSvg } from './lib/svg-layout.mjs';
+import { escHtml, renderMethodSection } from './lib/method-renderers.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
@@ -34,8 +37,8 @@ function runScript(scriptPath, args = []) {
   });
 }
 
-function makeBaseRun(baseDir, slug, { methodVisual, metrics = null, extraMeta = {}, methodName = slug }) {
-  const runDir = path.join(baseDir, slug);
+function makeBaseRun(baseDir, slug, { dirName = slug, methodVisual, metrics = null, extraMeta = {}, methodName = slug }) {
+  const runDir = path.join(baseDir, dirName);
   fs.mkdirSync(runDir, { recursive: true });
 
   const csvPath = path.join(runDir, 'sample.csv');
@@ -54,7 +57,7 @@ function makeBaseRun(baseDir, slug, { methodVisual, metrics = null, extraMeta = 
       dataset_id: 'sample-src',
       path: 'sample.csv',
       format: 'csv',
-      provenance: 'primary',
+      provenance: 'source',
       coverage_status: 'full',
       read_scope: '全部 4 条测试语料',
       text_fields: ['text'],
@@ -208,13 +211,13 @@ function makeBaseRun(baseDir, slug, { methodVisual, metrics = null, extraMeta = 
       overall_confidence: '中',
       overall_confidence_note: '多发言者复现但样本量有限',
       decision_boundary: '仅反映当前 4 条样本，不代表全市场总体比例。',
-      confirmation_scope: '已在对话 CP0 确认按本主方法路线执行诊断。',
+      confirmation_scope: '已在方案确认（Plan Sign-off）阶段确认按本主方法路线执行诊断。',
     },
     data_sources: [
       {
         source_id: 'sample-src',
         label: '合成体验评论样本',
-        provenance: 'primary',
+        provenance: 'source',
         coverage: 'full',
         record_count: 4,
         evidence_role: 'consumer_spontaneous',
@@ -245,7 +248,7 @@ function makeBaseRun(baseDir, slug, { methodVisual, metrics = null, extraMeta = 
 // 1. Report shell editorial monograph & cross-media taste invariants
 // ---------------------------------------------------------------------------
 
-test('Editorial Monograph report shell eliminates legacy taste violations, web storage, and retires raw assets/methods/*.html', () => {
+test('Swiss Editorial report shell eliminates legacy taste violations, web storage, and retires raw assets/methods/*.html', () => {
   const shell = fs.readFileSync(SHELL_PATH, 'utf8');
 
   // Must remove all border-left decorative accent strips
@@ -256,10 +259,11 @@ test('Editorial Monograph report shell eliminates legacy taste violations, web s
   assert.doesNotMatch(shell, /box-shadow\s*:\s*0\s+(?:8|10|12|16|20|24)px/i, 'report-shell.html must NOT contain heavy drop shadows');
   // Must completely eliminate browser web storage
   assert.doesNotMatch(shell, new RegExp(`local${'Storage'}|session${'Storage'}`), 'report-shell.html must NOT use browser web storage');
-  // Must carry Editorial Monograph Paper palette & artifact-version placeholder & method attribute
-  assert.match(shell, /#f5f2eb/i, 'report-shell.html must use warm rag paper #F5F2EB');
-  assert.match(shell, /#fdfcf9/i, 'report-shell.html must use crisp ivory panel #FDFCF9');
-  assert.match(shell, /#171816/i, 'report-shell.html must use deep ink #171816');
+  // Must carry unified Swiss Editorial palette & artifact-version placeholder & method attribute
+  assert.match(shell, /#FAFAF8/i, 'report-shell.html must use Swiss paper #FAFAF8');
+  assert.match(shell, /#FFFFFF/i, 'report-shell.html must use crisp white surface #FFFFFF');
+  assert.match(shell, /#111111/i, 'report-shell.html must use crisp ink #111111');
+  assert.match(shell, /#B8321A/i, 'report-shell.html must use print deep vermilion accent #B8321A');
   assert.match(shell, /data-method="\{\{METHOD_SLUG\}\}"/, 'report-shell.html body must bind data-method="{{METHOD_SLUG}}"');
   assert.match(shell, /<meta name="artifact-version" content="\{\{ARTIFACT_VERSION\}\}">/, 'report-shell.html must declare <meta name="artifact-version">');
   // Appendix <details> should be collapsed by default so machine locators never spill into reading flow
@@ -279,18 +283,15 @@ test('Editorial Monograph report shell eliminates legacy taste violations, web s
 // 2. All 9 publication-grade non-interchangeable structural method diagrams
 // ---------------------------------------------------------------------------
 
-test('All 9 methods render distinct publication-grade SVG structural diagrams and pass quali check', (t) => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-9-diagrams-'));
-  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
-
-  const cases = [
+function buildAllNineMethodCases() {
+  return [
     {
       slug: 'ogilvy',
       name: 'Ogilvy 消费者洞察',
       expectedDiagrams: ['ogilvy-depth-ladder', 'ogilvy-tension-bridge'],
       extraCheck: (html) => {
         assert.match(html, /证据不足|诚实降级/, 'Ogilvy diagram must visually indicate L4 truncation/insufficient state');
-        assert.match(html, /#8c3f30/i, 'Ogilvy must use muted terracotta ochre accent');
+        assert.match(html, /#B8321A/i, 'Ogilvy must use unified Swiss deep vermilion accent #B8321A');
       },
       visual: {
         headline: '从参数抱怨下潜至日常角色自洽',
@@ -394,7 +395,7 @@ test('All 9 methods render distinct publication-grade SVG structural diagrams an
       extraCheck: (html) => {
         assert.doesNotMatch(html, /#f2cc22/i, 'TBWA must completely retire saturated #f2cc22 yellow');
         assert.doesNotMatch(html, /\bImpact\b/, 'TBWA must completely retire Impact font');
-        assert.match(html, /#8a6320/i, 'TBWA must use calm muted ochre accent #8A6320');
+        assert.match(html, /#B8321A/i, 'TBWA must use unified Swiss deep vermilion accent #B8321A');
       },
       visual: {
         headline: '打破「专业等于沉重硬核」的品类惯例',
@@ -587,6 +588,133 @@ test('All 9 methods render distinct publication-grade SVG structural diagrams an
       },
     },
   ];
+}
+
+function buildUntestedBranchCases() {
+  const makeBrand = (brand, officialCoverage, officialNote, confidence) => ({
+    brand,
+    officiality_note: officialNote,
+    official_coverage: officialCoverage,
+    confidence,
+    get: { statement: `${brand}目标通勤人群`, reason: '围绕高频轻装诉求切入', evidence_ids: ['ev-01'] },
+    who: { statement: '苦于轻量与稳定难以兼得', reason: '两难权衡高频复现', evidence_ids: ['ev-02'] },
+    to: { statement: '将轻承托方案纳入日常默认选择', reason: '降低跨场景换包成本', evidence_ids: ['ev-01'] },
+    by: { statement: '以实测结构背负拆解替代极限参数', reason: '用日常体验建立信任', evidence_ids: ['ev-03'] },
+  });
+
+  return [
+    {
+      id: 'gwtb-single',
+      slug: 'gwtb',
+      name: 'GWTB 单品牌策略板',
+      expectedDiagrams: ['gwtb-single-board'],
+      extraCheck: (html) => {
+        assert.match(html, /gwtb-quad/, 'Single-brand GWTB must render four-quadrant board');
+      },
+      visual: {
+        headline: '单品牌轻承托通勤策略因果推演板',
+        mode: 'single',
+        brands: [
+          makeBrand('星辰轻行', 'verified_official', '官方认证账号原文', '高'),
+        ],
+        officiality_review: [
+          '目标品牌星辰轻行已完成官方主体核验，可输出完整单品牌策略推演链。',
+        ],
+      },
+    },
+    {
+      id: 'gwtb-multi-6',
+      slug: 'gwtb',
+      name: 'GWTB 六品牌策略矩阵',
+      expectedDiagrams: ['gwtb-multi-matrix'],
+      extraCheck: (html) => {
+        assert.match(html, /<th>品牌与官方性<\/th>/, '5-8 brand GWTB must switch to brands-as-rows matrix layout');
+      },
+      visual: {
+        headline: '六品牌跨阵营官方性与策略对照矩阵',
+        mode: 'multi-brand',
+        brands: [
+          makeBrand('星辰轻行', 'verified_official', '官方认证账号原文', '高'),
+          makeBrand('北径户外', 'mixed', '官方与消费者混合来源', '中'),
+          makeBrand('岩脊装备', 'title_only', '仅标题层降级诊断', '低'),
+          makeBrand('云岭轻旅', 'inferred_only', '仅传播内容推断', '中'),
+          makeBrand('林岚机能', 'verified_official', '官方产品页原文', '高'),
+          makeBrand('霜原探索', 'title_only', '缺正文仅见标题线索', '低'),
+        ],
+        comparison_summary: [
+          { dimension: '阵营分化', insight: '六品牌覆盖确证官方、混合来源、传播推断与标题层降级四档口径。' },
+        ],
+        officiality_review: [
+          '六品牌按横向行表展开并排对照，避免多列挤压导致可读性下降。',
+        ],
+      },
+    },
+    {
+      id: 'brand-relationship-5-events',
+      slug: 'brand-relationship',
+      name: '品牌关系五节点纵向时间轴',
+      expectedDiagrams: ['brand-relationship-timeline', 'brand-relationship-brq-band'],
+      extraCheck: (html) => {
+        // 5+ events switch from horizontal stepped timeline to vertical rail at railX=170
+        assert.match(html, /cx="170"/, '5+ event brand-relationship must render vertical chronological rail');
+      },
+      visual: {
+        headline: '五阶段跨情境交互揭示实用依赖向边界摩擦演化',
+        diagnostic_level: 'relationship_signal',
+        events: [
+          { stage: '初次种草', event: '被通勤轻量化口碑吸引开始关注品牌', actor_signal: '轻装触发', evidence_ids: ['ev-01'] },
+          { stage: '首次购入', event: '购入主力日常包袋用于工作日通勤', actor_signal: '功能验证', evidence_ids: ['ev-01'] },
+          { stage: '近郊考验', event: '周末短途徒步暴露肩带勒肩与承重冲突', actor_signal: '体验摩擦', evidence_ids: ['ev-02'] },
+          { stage: '传播落差', event: '看到极限探险式官方宣传产生心理疏离', actor_signal: '认知错位', evidence_ids: ['ev-03'] },
+          { stage: '边界留存', event: '仍保留通勤使用但对易损场景保留硬壳备选', actor_signal: '条件续留', evidence_ids: ['ev-04'] },
+        ],
+        dimensions: [
+          { name: '爱与激情', status: 'insufficient', summary: '语料以实用权衡为主，缺少强烈情感依恋原音。', evidence_ids: ['ev-01'] },
+          { name: '自我联结', status: 'mixed', summary: '认同轻装日常，但排斥极限装备人设。', counter: '部分用户看重硬壳专业感。', evidence_ids: ['ev-03', 'ev-04'] },
+          { name: '行为相互依赖', status: 'supported', summary: '高频通勤场景下形成稳定日常依赖。', evidence_ids: ['ev-01', 'ev-02'] },
+          { name: '承诺', status: 'insufficient', summary: '缺跨年复购与抵御竞品切换记录。', evidence_ids: ['ev-02'] },
+          { name: '亲密感', status: 'insufficient', summary: '未见品牌双向互动记忆。', evidence_ids: ['ev-03'] },
+          { name: '品牌伙伴品质', status: 'mixed', summary: '轻便获认可，但承托与宣传落差削弱信任。', counter: '硬壳保护仍被视为可靠底线。', evidence_ids: ['ev-02', 'ev-04'] },
+        ],
+        maintenance_and_fracture: {
+          maintenance: '高频工作日通勤中的轻便顺手体验。',
+          fracture: '近郊负重摩擦叠加极限宣传造成的疏离感。',
+        },
+      },
+    },
+    {
+      id: 'ogilvy-missing-l4',
+      slug: 'ogilvy',
+      name: 'Ogilvy 缺 L4 诚实降级截断',
+      expectedDiagrams: ['ogilvy-depth-ladder', 'ogilvy-tension-bridge'],
+      extraCheck: (html) => {
+        assert.match(html, /诚实降级 · 证据止步于 L3/, 'Ogilvy with only L1-L3 must render explicit L4 honest truncation marker band');
+      },
+      visual: {
+        headline: '仅达 L3 文化张力时的诚实截断阶梯',
+        levels: [
+          { level: 'L1', title: '表层观察：通勤要轻、近郊要稳', summary: '消费者在两类高频场景中遭遇直接重量取舍。', status: 'supported' },
+          { level: 'L2', title: '人性真相：拒绝为低频极限每天负重', summary: '日常轻负担远高于偶发极限冗余。', status: 'supported' },
+          { level: 'L3', title: '文化张力：专业硬核符号 vs 轻日常松弛感', summary: '官方极限叙事与都市轻装诉求出现明显断裂。', status: 'conditional' },
+        ],
+        tension: {
+          title: '极限参数叙事与轻日常松弛感的拉扯',
+          old_norm: '专业装备必须外形硬核且参数拉满',
+          old_norm_evidence: '官方宣传仍主打极限场景与硬核性能。',
+          new_desire: '轻装出门并在关键时刻稳妥可靠',
+          new_desire_evidence: '日常通勤与近郊短途更在意无负担平衡。',
+          unresolved_cost: '为低频想象背负高频额外重量。',
+        },
+      },
+    },
+  ];
+}
+
+test('All 9 methods render distinct publication-grade SVG structural diagrams and pass quali check', (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-9-diagrams-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+  const cases = buildAllNineMethodCases();
 
   const methodDiagramSignatures = new Set();
 
@@ -673,4 +801,586 @@ test('quali.mjs visual-smoke --help exits 0 and runs real Chromium DOM + 1440x90
   assert.equal(reviewJson.audit.console_errors.length, 0);
   assert.equal(reviewJson.audit.border_left_violations.length, 0);
   assert.equal(reviewJson.audit.artifact_version_present, true);
+  assert.deepEqual(reviewJson.audit.duplicate_svg_ids, []);
+  for (const d of reviewJson.audit.svg_diagrams) {
+    assert.deepEqual(d.clipped_texts, [], `diagram ${d.diagram} unexpectedly had clipped_texts`);
+    assert.deepEqual(d.overlapping_texts, [], `diagram ${d.diagram} unexpectedly had overlapping_texts`);
+  }
+});
+
+test('quali.mjs visual-smoke detects SVG clipped_texts, overlapping_texts, and duplicate_svg_ids', (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-vsmoke-detectors-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+  const runDir = makeBaseRun(tmp, 'tbwa', {
+    methodName: 'TBWA 品类颠覆',
+    methodVisual: {
+      headline: '用于校验 SVG 裁切、压盖与重复 ID 的测试基准',
+      disruption_path: {
+        convention: '装备品牌一律以极限场景证明专业度',
+        fatigue: '日常使用者承受多余重量与过高心理门槛',
+        vision: '为高频日常提供隐性承托与轻装自由',
+        disruption_action: '以通勤加近郊双态系统重构表达',
+        fine_line: '打破极限叙事，守住耐用与承托底线。',
+      },
+      conventions: [
+        { title: '重装等于可靠', layer: '品类规则', maintained_by: '传统户外厂商', fatigue_signal: '用户反感日常负重', evidence_ids: ['ev-02'] },
+      ],
+    },
+  });
+  assert.equal(runCli(['render', runDir]).status, 0);
+  const baseHtml = fs.readFileSync(path.join(runDir, 'report.html'), 'utf8');
+
+  // 1. Clipped SVG text extending outside viewBox -> FAIL with clipped_texts
+  const clippedPath = path.join(tmp, 'clipped.html');
+  fs.writeFileSync(
+    clippedPath,
+    baseHtml.replace('</svg>', '<text x="855" y="40" text-anchor="start" font-size="14" fill="#111">越界裁切标签文本内容</text></svg>'),
+    'utf8',
+  );
+  const clippedRes = runCli(['visual-smoke', clippedPath, path.join(tmp, 'out-clipped'), '--no-pdf']);
+  assert.equal(clippedRes.status, 1, 'clipped SVG text must fail quali visual-smoke');
+  const clippedReview = JSON.parse(fs.readFileSync(path.join(tmp, 'out-clipped', 'report-review.json'), 'utf8'));
+  assert.ok(
+    clippedReview.audit.svg_diagrams.some((d) => Array.isArray(d.clipped_texts) && d.clipped_texts.length >= 1),
+    `expected clipped_texts to be populated, got: ${JSON.stringify(clippedReview.audit.svg_diagrams)}`,
+  );
+  assert.ok(clippedReview.failures.some((f) => /clipped/i.test(f)), `expected clipped failure: ${JSON.stringify(clippedReview.failures)}`);
+
+  // 2. Overlapping SVG texts inside method-svg -> FAIL with overlapping_texts
+  const overlapPath = path.join(tmp, 'overlap.html');
+  fs.writeFileSync(
+    overlapPath,
+    baseHtml.replace(
+      '</svg>',
+      '<text x="320" y="90" font-size="14" fill="#111">互相压盖的左侧标签</text><text x="330" y="90" font-size="14" fill="#B8321A">压盖文本B</text></svg>',
+    ),
+    'utf8',
+  );
+  const overlapRes = runCli(['visual-smoke', overlapPath, path.join(tmp, 'out-overlap'), '--no-pdf']);
+  assert.equal(overlapRes.status, 1, 'overlapping SVG text must fail quali visual-smoke');
+  const overlapReview = JSON.parse(fs.readFileSync(path.join(tmp, 'out-overlap', 'report-review.json'), 'utf8'));
+  assert.ok(
+    overlapReview.audit.svg_diagrams.some((d) => Array.isArray(d.overlapping_texts) && d.overlapping_texts.length >= 1),
+    `expected overlapping_texts to be populated, got: ${JSON.stringify(overlapReview.audit.svg_diagrams)}`,
+  );
+  assert.ok(overlapReview.failures.some((f) => /overlap/i.test(f)), `expected overlap failure: ${JSON.stringify(overlapReview.failures)}`);
+
+  // 3. Duplicate SVG <defs> IDs -> FAIL with duplicate_svg_ids
+  const dupPath = path.join(tmp, 'dup-id.html');
+  fs.writeFileSync(
+    dupPath,
+    baseHtml.replace(
+      '</svg>',
+      '<defs><marker id="dup-arrow" viewBox="0 0 10 10"><path d="M0 0 L10 5 L0 10 z"/></marker><marker id="dup-arrow" viewBox="0 0 10 10"><path d="M0 0 L10 5 L0 10 z"/></marker></defs></svg>',
+    ),
+    'utf8',
+  );
+  const dupRes = runCli(['visual-smoke', dupPath, path.join(tmp, 'out-dup'), '--no-pdf']);
+  assert.equal(dupRes.status, 1, 'duplicate SVG IDs must fail quali visual-smoke');
+  const dupReview = JSON.parse(fs.readFileSync(path.join(tmp, 'out-dup', 'report-review.json'), 'utf8'));
+  assert.ok(
+    Array.isArray(dupReview.audit.duplicate_svg_ids) && dupReview.audit.duplicate_svg_ids.some((d) => d.id === 'dup-arrow' && d.count === 2),
+    `expected duplicate_svg_ids to flag dup-arrow, got: ${JSON.stringify(dupReview.audit.duplicate_svg_ids)}`,
+  );
+  assert.ok(dupReview.failures.some((f) => /duplicate.*svg.*id|dup-arrow/i.test(f)), `expected duplicate ID failure: ${JSON.stringify(dupReview.failures)}`);
+});
+
+test('All 9 primary methods + 4 previously untested branches pass headless Chromium visual-smoke cleanly', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-all13-vsmoke-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+  const allCases = [
+    ...buildAllNineMethodCases().map((c) => ({ ...c, id: c.slug })),
+    ...buildUntestedBranchCases(),
+  ];
+  assert.equal(allCases.length, 13, 'expected 9 primary methods + 4 untested branch cases = 13');
+
+  const targets = [];
+  for (const tc of allCases) {
+    const runDir = makeBaseRun(tmp, tc.slug, {
+      dirName: tc.id,
+      methodVisual: tc.visual,
+      methodName: tc.name,
+    });
+    const renderRes = runCli(['render', runDir]);
+    assert.equal(renderRes.status, 0, `[${tc.id}] render failed:\n${renderRes.stderr}`);
+
+    const htmlPath = path.join(runDir, 'report.html');
+    const html = fs.readFileSync(htmlPath, 'utf8');
+    for (const diagramId of tc.expectedDiagrams) {
+      assert.match(html, new RegExp(`data-diagram="${diagramId}"`), `[${tc.id}] missing diagram ${diagramId}`);
+    }
+    if (tc.extraCheck) tc.extraCheck(html);
+
+    const checkRes = runCli(['check', runDir, '--no-register-handoff']);
+    assert.equal(checkRes.status, 0, `[${tc.id}] quali check failed:\n${checkRes.stdout}\n${checkRes.stderr}`);
+
+    targets.push({
+      id: tc.id,
+      htmlPath,
+      outputDir: path.join(runDir, 'visual-smoke'),
+      prefix: tc.id,
+      skipPdf: true,
+      captureScreenshots: false,
+    });
+  }
+
+  const batchResults = await runVisualSmokeBatch(targets, { skipPdf: true, captureScreenshots: false });
+  assert.equal(batchResults.length, 13);
+
+  for (const res of batchResults) {
+    assert.equal(res.status, 'PASS', `[${res.id}] visual-smoke failed:\n${res.failures.join('\n')}`);
+    assert.deepEqual(res.failures, [], `[${res.id}] unexpected failures`);
+    assert.equal(res.audit.horizontal_overflow, false, `[${res.id}] desktop overflow`);
+    assert.equal(res.audit.desktop_collapsed_overflow, false, `[${res.id}] desktop collapsed overflow`);
+    assert.equal(res.audit.mobile_horizontal_overflow, false, `[${res.id}] mobile overflow`);
+    assert.deepEqual(res.audit.console_errors, [], `[${res.id}] console errors`);
+    assert.deepEqual(res.audit.page_errors, [], `[${res.id}] page errors`);
+    assert.deepEqual(res.audit.duplicate_svg_ids, [], `[${res.id}] duplicate SVG IDs`);
+    assert.ok(res.audit.svg_diagrams.length >= 1, `[${res.id}] missing svg.method-svg`);
+    for (const d of res.audit.svg_diagrams) {
+      assert.deepEqual(d.clipped_texts, [], `[${res.id}] diagram ${d.diagram} clipped_texts`);
+      assert.deepEqual(d.overlapping_texts, [], `[${res.id}] diagram ${d.diagram} overlapping_texts`);
+    }
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 4. Ticket #09 Vertical Slice 1: Horizontal bar chart true-max & Swiss tokens
+// ---------------------------------------------------------------------------
+
+test('Slice 1 (SVG bar chart): highlights true maximum value(s) in #B8321A rather than index 0, with zero-radius Swiss bars and Chinese header', () => {
+  const svg = renderHorizontalBarChartSvg({
+    metrics: [
+      { metric_id: 'm1', kind: 'ratio', label: '次要议题', numerator: 2, denominator: 10, report_tokens: ['20%', '2/10'] },
+      { metric_id: 'm2', kind: 'ratio', label: '核心高频议题', numerator: 7, denominator: 10, report_tokens: ['70%', '7/10'] },
+      { metric_id: 'm3', kind: 'ratio', label: '边界议题', numerator: 1, denominator: 10, report_tokens: ['10%', '1/10'] },
+    ],
+    ariaLabel: '编码频次分布测试图',
+    diagramId: 'inductive-frequency-bars',
+  });
+
+  // Extract bar rects in order (excluding any tiny swatch rects if width <= 12)
+  const barMatches = [...svg.matchAll(/<rect\b([^>]+)\/>/g)]
+    .map((m) => m[1])
+    .filter((attrs) => {
+      const h = Number((attrs.match(/height="([^"]+)"/) || [])[1] || 0);
+      const w = Number((attrs.match(/width="([^"]+)"/) || [])[1] || 0);
+      return h >= 14 && w >= 6;
+    });
+  assert.equal(barMatches.length, 3, `expected 3 data bars, got ${barMatches.length}`);
+
+  const fills = barMatches.map((attrs) => (attrs.match(/fill="([^"]+)"/) || [])[1]);
+  assert.equal(fills[0], '#C9C9C3', `index 0 (20%) must be neutral #C9C9C3, got ${fills[0]}`);
+  assert.equal(fills[1], '#B8321A', `index 1 (70% true max) must be deep vermilion #B8321A, got ${fills[1]}`);
+  assert.equal(fills[2], '#C9C9C3', `index 2 (10%) must be neutral #C9C9C3, got ${fills[2]}`);
+
+  // Zero rounded corners on bars, zero English monospace ALL-CAPS header
+  for (const attrs of barMatches) {
+    assert.doesNotMatch(attrs, /\brx="/, 'Swiss Editorial bars must be 0px sharp (no rx attribute)');
+  }
+  assert.doesNotMatch(svg, /DIRECT-LABELED CODED FREQUENCY/, 'must eliminate decorative English ALL-CAPS header');
+  assert.match(svg, /#F1F1EC/i, 'row dividers must use fainter #F1F1EC hairline');
+  assert.match(svg, /#111111/i, 'baseline axis must use crisp #111111');
+
+  // Ties at true maximum must BOTH highlight in #B8321A
+  const tieSvg = renderHorizontalBarChartSvg({
+    metrics: [
+      { metric_id: 't1', kind: 'scalar', label: 'A项', value: 12, unit: '次', report_tokens: ['12次'] },
+      { metric_id: 't2', kind: 'scalar', label: 'B项', value: 25, unit: '次', report_tokens: ['25次'] },
+      { metric_id: 't3', kind: 'scalar', label: 'C项', value: 25, unit: '次', report_tokens: ['25次'] },
+    ],
+  });
+  const tieFills = [...tieSvg.matchAll(/<rect\b([^>]+)\/>/g)]
+    .map((m) => m[1])
+    .filter((attrs) => Number((attrs.match(/height="([^"]+)"/) || [])[1] || 0) >= 14)
+    .map((attrs) => (attrs.match(/fill="([^"]+)"/) || [])[1]);
+  assert.deepEqual(tieFills, ['#C9C9C3', '#B8321A', '#B8321A'], 'tied true maxima must both highlight in #B8321A');
+});
+
+// ---------------------------------------------------------------------------
+// 5. Ticket #09 Vertical Slice 2: Zero MD English-enum leakage & no duplicate escHtml
+// ---------------------------------------------------------------------------
+
+test('Slice 2 (Localization & dedup): MD and HTML share Chinese status/role dictionary with zero raw English enum leakage, and escHtml reuses escXml', () => {
+  // No duplicate escHtml implementation in method-renderers.mjs
+  assert.equal(escHtml, escXml, 'method-renderers.mjs must reuse escXml from svg-layout.mjs without duplicate escHtml');
+  const methodSrc = fs.readFileSync(path.join(ROOT, 'scripts', 'lib', 'method-renderers.mjs'), 'utf8');
+  assert.doesNotMatch(methodSrc, /export function escHtml\b/, 'duplicate escHtml function definition must be deleted from method-renderers.mjs');
+
+  const evidenceById = new Map([
+    ['ev-01', { handle: 'E01', evidence_role: 'consumer_spontaneous', actor_identity: '林澈' }],
+    ['ev-02', { handle: 'E02', evidence_role: 'consumer_spontaneous', actor_identity: '周明' }],
+    ['ev-03', { handle: 'E03', evidence_role: 'consumer_spontaneous', actor_identity: '陈瑶' }],
+    ['ev-04', { handle: 'E04', evidence_role: 'consumer_spontaneous', actor_identity: '赵宇' }],
+  ]);
+  const metricsById = new Map();
+
+  const cases = buildAllNineMethodCases();
+  const forbiddenEnums = [
+    /\binsufficient\b/,
+    /\bconditional\b/,
+    /\bsupported\b/,
+    /\bbrand_intent\b/,
+    /\bconsumer_experience\b/,
+    /\bcompetitor\b/,
+    /\bdesired\b/,
+    /\bmixed\b/,
+    /\bearly_signal\b/,
+    /\bestablished_community\b/,
+    /\bevent_gathering\b/,
+    /\bshared_preference\b/,
+    /\bsignal\b/,
+    /\bestablished\b/,
+    /\bverified_official\b/,
+    /\binferred_only\b/,
+    /\btitle_only\b/,
+  ];
+
+  for (const tc of cases) {
+    const out = renderMethodSection(tc.slug, tc.visual, { evidenceById, metricsById });
+    for (const rx of forbiddenEnums) {
+      assert.doesNotMatch(out.md, rx, `[${tc.slug}] report.md leaked raw English enum ${rx} in:\n${out.md}`);
+    }
+  }
+
+  // Verify specific Chinese localized terms appear in MD
+  const ogilvyOut = renderMethodSection('ogilvy', cases.find((c) => c.slug === 'ogilvy').visual, { evidenceById, metricsById });
+  assert.match(ogilvyOut.md, /证据已支撑/);
+  assert.match(ogilvyOut.md, /条件成立/);
+  assert.match(ogilvyOut.md, /证据不足/);
+
+  const needscopeOut = renderMethodSection('needscope', cases.find((c) => c.slug === 'needscope').visual, { evidenceById, metricsById });
+  assert.match(needscopeOut.md, /品牌意图/);
+  assert.match(needscopeOut.md, /消费体验/);
+  assert.match(needscopeOut.md, /竞品参照/);
+  assert.match(needscopeOut.md, /目标迁移/);
+
+  const brqOut = renderMethodSection('brand-relationship', cases.find((c) => c.slug === 'brand-relationship').visual, { evidenceById, metricsById });
+  assert.match(brqOut.md, /混合张力/);
+  assert.match(brqOut.md, /证据已支撑/);
+  assert.match(brqOut.md, /证据不足/);
+
+  const commOut = renderMethodSection('brand-community', cases.find((c) => c.slug === 'brand-community').visual, { evidenceById, metricsById });
+  assert.match(commOut.md, /早期社群信号/);
+  assert.match(commOut.md, /早期信号/);
+  assert.match(commOut.md, /证据不足/);
+});
+
+// ---------------------------------------------------------------------------
+// 6. Ticket #09 Vertical Slice 3: Structural SVG bug reproducers
+//    - levi-strauss >3 hypotheses (no silent .slice(0, 3) truncation)
+//    - brand-relationship 5+ events vertical rail exact center alignment
+//    - NeedScope deterministic unique marker IDs (no hardcoded id="ns-arrow")
+// ---------------------------------------------------------------------------
+
+test('Slice 3 (SVG bugs): levi-strauss renders >3 hypotheses without truncation, brand-relationship 5+ rail aligns exactly to node centers, and NeedScope marker IDs are unique & deterministic', () => {
+  const emptyDeps = { evidenceById: new Map(), metricsById: new Map() };
+
+  // 3a. levi-strauss with 5 hypotheses -> ALL 5 must appear inside the SVG
+  const fiveHypotheses = [1, 2, 3, 4, 5].map((n) => ({
+    title: `趋势假设编号${n}·隐性结构迁徙`,
+    shift: `从显性参数转向第${n}类隐性日常体验支撑`,
+    trigger: `触发条件${n}`,
+    observable_signal: `可观测信号${n}`,
+    invalidation: `失效边界${n}`,
+    confidence: n <= 2 ? '高' : n <= 4 ? '中' : '低',
+  }));
+  const lsOut = renderMethodSection('levi-strauss', {
+    headline: '五条可证伪趋势假设完整拓扑验证',
+    opposition: {
+      pole_a: '极限硬核装备',
+      pole_a_evidence: '专业防撞与冗余参数',
+      pole_b: '轻装无感日常',
+      pole_b_evidence: '日常通勤轻松零负担',
+      mediator: '超长模块化隐性承托与全天候轻量切换系统介质结构枢纽',
+      mediator_status: '早期涌现中介项',
+    },
+    transformation: {
+      formula: 'f_防护(专业) : f_轻盈(日常) :: f_隐性承托(日常) : f_去冗余(专业)',
+      explanation: '专业可靠性转化为隐性承托。',
+    },
+    trend_hypotheses: fiveHypotheses,
+  }, emptyDeps);
+
+  const lsSvgMatch = lsOut.html.match(/<svg\b[^>]*data-diagram="levi-strauss-topology"[\s\S]*?<\/svg>/);
+  assert.ok(lsSvgMatch, 'missing levi-strauss-topology SVG');
+  for (const h of fiveHypotheses) {
+    assert.ok(
+      lsSvgMatch[0].includes(h.title.slice(0, 8)),
+      `levi-strauss SVG silently truncated hypothesis "${h.title}"`,
+    );
+  }
+
+  // 3b. brand-relationship 5+ event vertical rail exact center alignment
+  const br5Visual = buildUntestedBranchCases().find((c) => c.id === 'brand-relationship-5-events').visual;
+  const brOut = renderMethodSection('brand-relationship', br5Visual, emptyDeps);
+  const brSvgMatch = brOut.html.match(/<svg\b[^>]*data-diagram="brand-relationship-timeline"[\s\S]*?<\/svg>/);
+  assert.ok(brSvgMatch, 'missing brand-relationship-timeline SVG');
+  const brSvg = brSvgMatch[0];
+
+  const nodeCys = [...brSvg.matchAll(/<circle\b[^>]*cx="170"[^>]*cy="([^"]+)"/g)].map((m) => Number(m[1]));
+  assert.equal(nodeCys.length, 5, `expected 5 vertical rail circles at cx=170, got ${nodeCys.length}`);
+  const railLineMatch = brSvg.match(/<line\b[^>]*x1="170"[^>]*y1="([^"]+)"[^>]*x2="170"[^>]*y2="([^"]+)"/);
+  assert.ok(railLineMatch, 'missing vertical rail line at x=170');
+  const spineY1 = Number(railLineMatch[1]);
+  const spineY2 = Number(railLineMatch[2]);
+  assert.equal(spineY1, nodeCys[0], `vertical spine y1 (${spineY1}) must equal first node center cy (${nodeCys[0]})`);
+  assert.equal(spineY2, nodeCys[nodeCys.length - 1], `vertical spine y2 (${spineY2}) must equal last node center cy (${nodeCys[nodeCys.length - 1]})`);
+
+  // 3c. NeedScope unique deterministic marker ID (never global id="ns-arrow")
+  const nsBase = buildAllNineMethodCases().find((c) => c.slug === 'needscope').visual;
+  const nsOut1 = renderMethodSection('needscope', nsBase, emptyDeps);
+  const nsOut1Repeat = renderMethodSection('needscope', nsBase, emptyDeps);
+  const nsAlt = structuredClone(nsBase);
+  nsAlt.markers[0].angle_deg = 215;
+  const nsOut2 = renderMethodSection('needscope', nsAlt, emptyDeps);
+
+  assert.doesNotMatch(nsOut1.html, /id="ns-arrow"/, 'NeedScope must NOT hardcode global id="ns-arrow"');
+  const id1 = (nsOut1.html.match(/<marker\s+id="([^"]+)"/) || [])[1];
+  const id1Repeat = (nsOut1Repeat.html.match(/<marker\s+id="([^"]+)"/) || [])[1];
+  const id2 = (nsOut2.html.match(/<marker\s+id="([^"]+)"/) || [])[1];
+  assert.ok(id1, 'NeedScope SVG must define a deterministic marker ID');
+  assert.equal(id1, id1Repeat, 'NeedScope marker ID must be deterministic for identical input');
+  assert.notEqual(id1, id2, 'Distinct NeedScope diagrams must generate distinct marker IDs');
+});
+
+// ---------------------------------------------------------------------------
+// 7. Ticket #09 Vertical Slice 4: Unified Swiss Editorial Visual System Invariants
+// ---------------------------------------------------------------------------
+
+test('Slice 4 (Swiss Editorial): shell and all 9 method outputs use unified Swiss tokens, zero aged paper/Songti/9 muddy colors/rounded cages/pills/English ALL-CAPS', () => {
+  const shell = fs.readFileSync(SHELL_PATH, 'utf8');
+  const styleGuide = fs.readFileSync(path.join(ROOT, 'assets', 'report-style-guide.md'), 'utf8');
+
+  // Required calibrated Swiss Editorial tokens in report-shell.html
+  for (const tok of [
+    '#FAFAF8', '#FFFFFF', '#F6F6F2',
+    '#111111', '#4A4A45', '#686862',
+    '#F1F1EC', '#E8E8E2', '#B8321A',
+    '#FAF1EF', '#C9C9C3', '#73736D',
+  ]) {
+    assert.match(shell, new RegExp(tok, 'i'), `report-shell.html missing calibrated Swiss token ${tok}`);
+  }
+
+  // Forbidden legacy tokens, low-contrast muted ink, decorative colored top strips, fonts, rounded cages, pills, and decorative English ALL-CAPS in shell
+  const forbiddenShellPatterns = [
+    /#787872/i,
+    /border-top\s*:\s*[23]px\s+solid\s+(?:var\(--accent\)|#B8321A)/i,
+    /#F5F2EB/i,
+    /#FDFCF9/i,
+    /#171816/i,
+    /Songti SC|Noto Serif|STSong/i,
+    /#8C3F30|#8A6320|#743949|#2E4A68|#244763|#2B5B5E|#2D5A47|#2F506B|#2F4F66/i,
+    /border-radius\s*:\s*(?:999px|14px|16px|12px|10px)/i,
+    /EXECUTIVE ANSWER|WHAT TO DO|DATA SOURCES|AUDIT TRAIL · COLLAPSED APPENDIX|Evidence-led qualitative monograph/,
+  ];
+  for (const rx of forbiddenShellPatterns) {
+    assert.doesNotMatch(shell, rx, `report-shell.html must not contain legacy pattern ${rx}`);
+  }
+
+  // Style guide must reflect Swiss Editorial tokens & zero aged yellow paper/Songti/low-contrast #787872
+  assert.match(styleGuide, /#FAFAF8/i);
+  assert.match(styleGuide, /#B8321A/i);
+  assert.match(styleGuide, /#686862/i);
+  assert.doesNotMatch(styleGuide, /#F5F2EB|#787872/i);
+
+  // All 9 method HTML/SVG outputs must obey Swiss Editorial purity
+  const evidenceById = new Map([
+    ['ev-01', { handle: 'E01', evidence_role: 'consumer_spontaneous', actor_identity: '林澈' }],
+    ['ev-02', { handle: 'E02', evidence_role: 'consumer_spontaneous', actor_identity: '周明' }],
+    ['ev-03', { handle: 'E03', evidence_role: 'consumer_spontaneous', actor_identity: '陈瑶' }],
+    ['ev-04', { handle: 'E04', evidence_role: 'consumer_spontaneous', actor_identity: '赵宇' }],
+  ]);
+  const metricsById = new Map();
+  const forbiddenRenderedPatterns = [
+    /#787872|#F5F2EB|#FDFCF9|#8C3F30|#8A6320|#743949|#2E4A68|#244763|#2B5B5E|#2D5A47|#2F506B|#2F4F66/i,
+    /Songti SC|Noto Serif|STSong/i,
+    /\brx="(?:[89]|1[0-4])"/,
+    /status-pill/,
+    /MARKER DIRECTORY|EXTROVERTED|INTROVERTED|AFFILIATIVE|INDIVIDUALISTIC|STOP · CATEGORY|START · VISION|FRICTION|POLE A ·|POLE B ·|OPPOSITION AXIS|MEDIATOR &amp; TRANSFORMATION|BRAND HUB|NON-SCORED BRQ|CHRONOLOGICAL RELATIONSHIP EVENTS|A-C-V LADDER|DIRECT-LABELED CODED FREQUENCY|MULTI-BRAND GWTB MATRIX|ONE BRAND · ONE STRATEGY|OFFICIALITY &amp; EVIDENCE COVERAGE|FALSIFIABLE HYPOTHESIS|POSITIONING GAP|BOUNDARIES &amp; MEMBER ROLES|MAINTENANCE ·|FRACTURE RISK ·|INDUCTIVE THEMATIC ANALYSIS|OGILVY DEPTH MAP|EMOTIVE POSITIONING SPACE|CONVENTION → FRICTION|STRUCTURAL BINARY|JTBD &amp; MEANS-END|BRAND RELATIONSHIP ·|BRAND COMMUNITY ·/,
+  ];
+
+  for (const tc of [...buildAllNineMethodCases(), ...buildUntestedBranchCases()]) {
+    const out = renderMethodSection(tc.slug, tc.visual, { evidenceById, metricsById });
+    for (const rx of forbiddenRenderedPatterns) {
+      assert.doesNotMatch(out.html, rx, `[${tc.id || tc.slug}] rendered HTML/SVG violated Swiss Editorial invariant ${rx}`);
+    }
+
+    // Automated guard: ZERO thin decorative colored/structural SVG <rect> strips (width <= 12 or height <= 12)
+    // across method structural diagrams (excluding horizontal bar-chart data bars & square geometric markers).
+    const svgMatches = [...out.html.matchAll(/<svg\b[^>]*data-diagram="([^"]+)"[^>]*>[\s\S]*?<\/svg>/g)];
+    for (const m of svgMatches) {
+      const diagramId = m[1];
+      if (diagramId === 'inductive-frequency-bars') continue;
+      const svgText = m[0];
+      const rectMatches = [...svgText.matchAll(/<rect\b([^>]*)\/>/g)];
+      for (const rm of rectMatches) {
+        const attrs = rm[1];
+        const w = Number((attrs.match(/\bwidth="([^"]+)"/) || [])[1]);
+        const h = Number((attrs.match(/\bheight="([^"]+)"/) || [])[1]);
+        const fill = ((attrs.match(/\bfill="([^"]+)"/) || [])[1] || '').toUpperCase();
+        if (!Number.isFinite(w) || !Number.isFinite(h)) continue;
+        const isSquareMarker = Math.abs(w - h) <= 1 && w <= 12;
+        if (isSquareMarker) continue;
+        const isThinStrip = (w <= 12 && h > 12) || (h <= 12 && w > 12);
+        assert.equal(
+          isThinStrip,
+          false,
+          `[${tc.id || tc.slug} / ${diagramId}] forbidden thin decorative SVG <rect> strip found (w=${w}, h=${h}, fill=${fill}): ${rm[0]}`,
+        );
+      }
+    }
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 8. Ticket #09 Vertical Slice 5: Long-label & >3-hypotheses Chromium zero-clip stress test
+// ---------------------------------------------------------------------------
+
+test('Slice 5 (Chromium stress): long Chinese labels across gwtb, levi-strauss (5 hypotheses), needscope, brand-relationship, and brand-community pass visual-smoke with 0 clips/overlaps', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-stress-vsmoke-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+  const stressCases = [
+    {
+      id: 'stress-levi-5',
+      slug: 'levi-strauss',
+      name: 'Lévi-Strauss 五分支长中介压测',
+      visual: {
+        headline: '长中介标题与五条趋势假设的完整瑞士无框拓扑校验',
+        opposition: {
+          pole_a: '极限专业防护与重装结构冗余',
+          pole_a_evidence: '强调硬壳防撞、全天候极限参数与专业背负系统。',
+          pole_b: '城市轻装日常与无感随行松弛感',
+          pole_b_evidence: '通勤与短途出行反复偏好零负担、不突兀的轻巧器物。',
+          mediator: '模块化隐性承托与全天候轻量快速切换结构枢纽机制',
+          mediator_status: '早期涌现跨场景中介项',
+        },
+        transformation: {
+          formula: 'f_防护(专业) : f_轻盈(日常) :: f_隐性承托(日常) : f_去冗余(专业)',
+          explanation: '专业可靠性正从厚重外显符号转为藏于日常器物内的隐性承托。',
+        },
+        trend_hypotheses: [1, 2, 3, 4, 5].map((n) => ({
+          title: `趋势假设 ${n}：隐性轻承托替代外显硬核参数符号`,
+          shift: `第 ${n} 条演化路径指向通勤与周末短途边界持续消融。`,
+          trigger: `高频混合出行触发第 ${n} 类体验迁移。`,
+          observable_signal: `更多原声同时提及轻便稳定与日常不违和。`,
+          invalidation: `若硬壳极端防护重新成为主流诉求则该路径失效。`,
+          confidence: n <= 2 ? '高' : n <= 4 ? '中' : '低',
+        })),
+      },
+    },
+    {
+      id: 'stress-gwtb-long',
+      slug: 'gwtb',
+      name: 'GWTB 超长品牌名与官方性压测',
+      visual: {
+        headline: '多品牌超长名称与复杂官方性口径折行保护校验',
+        mode: 'multi-brand',
+        brands: [
+          {
+            brand: '星辰轻行都市机能实验室旗舰系列',
+            officiality_note: '官方认证品牌主账号完整正文与产品页原文交叉核验',
+            official_coverage: 'verified_official',
+            confidence: '高',
+            get: { statement: '高频跨场景都市通勤人群', reason: '强调日常减负与全天候稳定', evidence_ids: ['ev-01'] },
+            who: { statement: '拒绝为低频极限场景每天负重', reason: '痛点集中于重量与肩带压迫', evidence_ids: ['ev-02'] },
+            to: { statement: '将轻承托结构纳入工作日默认装备', reason: '降低换包切换摩擦', evidence_ids: ['ev-01'] },
+            by: { statement: '实测日常背负数据替代极限探险叙事', reason: '提升真实可信度', evidence_ids: ['ev-03'] },
+          },
+          {
+            brand: '北径轻量化近郊探索工坊户外线',
+            officiality_note: '仅见社媒标题与评论碎片，诚实降级为标题层推断口径',
+            official_coverage: 'title_only',
+            confidence: '低',
+            get: { statement: '周末轻徒步与短途出行尝试者', reason: '聚焦半日轻装出行场景', evidence_ids: ['ev-02'] },
+            who: { statement: '担心轻装结构在易损物品防护上失守', reason: '存在明确防护底线担忧', evidence_ids: ['ev-04'] },
+            to: { statement: '在轻便与局部防护之间寻找平衡方案', reason: '避免单一极端取舍', evidence_ids: ['ev-04'] },
+            by: { statement: '突出轻量护壳结构（待官方正文核验）', reason: '标题线索不可直接升格', evidence_ids: ['ev-03'] },
+          },
+        ],
+        officiality_review: ['验证长品牌名与长官方性注释在零圆角网格内自动折行零裁切。'],
+      },
+    },
+    {
+      id: 'stress-br-long',
+      slug: 'brand-relationship',
+      name: '品牌关系超长信号标签压测',
+      visual: {
+        headline: '五阶段超长关系信号标签在垂直时间轴中的折行与对齐校验',
+        diagnostic_level: 'relationship_signal',
+        events: [
+          { stage: '初次触达与口碑种草阶段', event: '因通勤减重与轻便稳定口碑开始关注品牌并加入备选', actor_signal: '高频通勤轻量化触发与轻负担预期建立', evidence_ids: ['ev-01'] },
+          { stage: '首次主力购入验证阶段', event: '购入基础轻装单品用于每日上下班随身携带', actor_signal: '日常通勤顺手与重量控制初步验证', evidence_ids: ['ev-01'] },
+          { stage: '周末近郊跨场景考验阶段', event: '半日短途徒步暴露肩带勒肩与承重稳定性拉扯', actor_signal: '跨场景承托不足引发持续体验摩擦', evidence_ids: ['ev-02'] },
+          { stage: '官方极限传播落差阶段', event: '看到硬核极限装备宣传与自身日常节奏产生明显疏离', actor_signal: '传播语境过重导致身份认同错位', evidence_ids: ['ev-03'] },
+          { stage: '条件性留存与边界分化', event: '工作日继续使用但易损物品出行仍保留硬壳备选', actor_signal: '功能依恋尚存但防撞边界形成分流', evidence_ids: ['ev-04'] },
+        ],
+        dimensions: [
+          { name: '爱与激情', status: 'insufficient', summary: '以功能权衡为主，缺少强烈情感依恋原音。', evidence_ids: ['ev-01'] },
+          { name: '自我联结', status: 'mixed', summary: '认同轻装节奏但抗拒极限硬核人设。', counter: '部分用户看重硬壳保护感。', evidence_ids: ['ev-03', 'ev-04'] },
+          { name: '行为相互依赖', status: 'supported', summary: '高频工作日通勤形成稳定习惯依赖。', evidence_ids: ['ev-01', 'ev-02'] },
+          { name: '承诺', status: 'insufficient', summary: '缺少跨周期复购与抗流失记录。', evidence_ids: ['ev-02'] },
+          { name: '亲密感', status: 'insufficient', summary: '未见双向互动与深度理解记忆。', evidence_ids: ['ev-03'] },
+          { name: '品牌伙伴品质', status: 'mixed', summary: '轻便获认可，但重量与宣传落差削弱信任。', counter: '硬壳保护表现仍被视为底线。', evidence_ids: ['ev-02', 'ev-04'] },
+        ],
+        maintenance_and_fracture: {
+          maintenance: '工作日轻便顺手体验构成基础黏性。',
+          fracture: '近郊负重摩擦与极限宣传叠加导致心理疏离。',
+        },
+      },
+    },
+    {
+      id: 'stress-needscope-long',
+      slug: 'needscope',
+      name: 'NeedScope 长节点标题压测',
+      visual: {
+        headline: 'NeedScope 右侧编号目录长标题与坐标注记零碰撞校验',
+        markers: [
+          { label: '目标品牌现有官方传播意图定位区位', role: 'brand_intent', angle_deg: 205, radius: 0.68, uncertainty_radius: 0.12, space: 'Blue', note: '偏理性专业掌控与克制工具感表达' },
+          { label: '目标品牌高频消费者日常实际体验感知', role: 'consumer_experience', angle_deg: 250, radius: 0.56, uncertainty_radius: 0.14, space: 'Brown', note: '偏实用安稳且略有保守沉重感' },
+          { label: '目标品牌建议迁移之审美个性探索新位', role: 'desired', angle_deg: 315, radius: 0.65, uncertainty_radius: 0.15, space: 'Orange', note: '亲和开放兼具利落审美体面' },
+          { label: '主流竞品甲·街头外放社交表达阵营', role: 'competitor', angle_deg: 42, radius: 0.72, uncertainty_radius: 0.11, space: 'Yellow', note: '强社交外放与高调视觉识别' },
+        ],
+        gap: {
+          current_position: '谨慎实用的工具保守区',
+          desired_position: '亲和开放的轻日常审美区',
+          explanation: '通过去除极限装备说教，将体验重心拉向轻快利落的日常陪伴。',
+        },
+      },
+    },
+  ];
+
+  const targets = [];
+  for (const tc of stressCases) {
+    const runDir = makeBaseRun(tmp, tc.slug, {
+      dirName: tc.id,
+      methodVisual: tc.visual,
+      methodName: tc.name,
+    });
+    const renderRes = runCli(['render', runDir]);
+    assert.equal(renderRes.status, 0, `[${tc.id}] render failed:\n${renderRes.stderr}`);
+    const checkRes = runCli(['check', runDir, '--no-register-handoff']);
+    assert.equal(checkRes.status, 0, `[${tc.id}] check failed:\n${checkRes.stdout}\n${checkRes.stderr}`);
+    targets.push({
+      id: tc.id,
+      htmlPath: path.join(runDir, 'report.html'),
+      outputDir: path.join(runDir, 'visual-smoke'),
+      prefix: tc.id,
+      skipPdf: true,
+      captureScreenshots: false,
+    });
+  }
+
+  const results = await runVisualSmokeBatch(targets, { skipPdf: true, captureScreenshots: false });
+  for (const res of results) {
+    assert.equal(res.status, 'PASS', `[${res.id}] stress visual-smoke failed:\n${res.failures.join('\n')}`);
+    assert.deepEqual(res.audit.duplicate_svg_ids, [], `[${res.id}] duplicate SVG IDs`);
+    for (const d of res.audit.svg_diagrams) {
+      assert.deepEqual(d.clipped_texts, [], `[${res.id}] diagram ${d.diagram} clipped_texts`);
+      assert.deepEqual(d.overlapping_texts, [], `[${res.id}] diagram ${d.diagram} overlapping_texts`);
+    }
+  }
 });

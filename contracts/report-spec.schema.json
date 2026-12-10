@@ -105,10 +105,14 @@
         "properties": {
           "source_id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$" },
           "label": { "type": "string", "minLength": 1 },
-          "provenance": { "enum": ["primary", "secondary", "press", "summary"] },
+          "provenance": { "enum": ["source", "verified_derived", "unverified_summary"] },
           "coverage": { "enum": ["full", "partial", "sampled", "excluded", "unread"] },
           "record_count": { "type": "integer", "minimum": 0 },
-          "evidence_role": { "type": "string", "minLength": 1 },
+          "evidence_role": {
+            "type": "string",
+            "minLength": 1,
+            "not": { "const": "unassigned" }
+          },
           "notes": { "type": "string" }
         }
       }
