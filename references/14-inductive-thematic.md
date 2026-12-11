@@ -58,18 +58,21 @@ node "<Q>/scripts/quali.mjs" corpus sample <normalized-corpus.jsonl> --strategy 
 - **排除边界（Exclusion）**：与相邻主题的切分线，附边界 `record_id` 示例；
 - **单标签 vs 多标签口径**：明确每条记录归入唯一主主题（可声明互斥 `partition_id`），还是允许同时命中多个主题（多标签省略 `partition_id`）。
 
-### 3. 全量或分层编码与确定性聚合
+### 3. 全量或分层编码（含四段式`聚类审计编码`）与确定性聚合
 
-将校准后的编码结果写入 `coded-corpus.jsonl`（每行保留规范 `record_id` 与 `code` 或 `codes[]`），由确定性聚合命令生成频次、交叉表与指标清单：
+- **`<=300` 条小语料**：按已校准编码本直接全量编码，写出不可变`分析底表（Analysis Dataset）`（`analysis-dataset.jsonl`，保留全部原始列、`record_id`、主主题 `code`/`codes[]` 及按需定义的多维结构化语义列如 `sentiment`、`brand_stance`、`entities`、`competitors`、`friction_tags`、`intent`）。
+- **`>300` 条中大语料**：按 [references/stages.md](stages.md) 执行四段式`聚类审计编码（Cluster-Audited Coding）`——运行 `corpus prepack` 去重降噪与 2–3gram TF-IDF 粗聚类 → 旗舰模型填写 `cluster-audit.md` 审验纯度并显式分流（`cluster_assign` + 15% 行抽审 / `fast_batch` / `>3,000` `sampled`）→ 30–50 行旗舰独立复核 → 运行 `corpus expand` 将编码 **100% 无损展开写回全部原始 `record_id`**，落盘不可变 `analysis-dataset.jsonl`。
+
+由确定性聚合命令消费 `analysis-dataset.jsonl`（向后透明兼容存量 `coded-corpus.jsonl`），生成频次、多维语义分布、交叉表与指标清单：
 
 ```bash
-# 单标签互斥分类（自动校验分类合计 === 分母）
-node "<Q>/scripts/quali.mjs" corpus aggregate coded-corpus.jsonl \
+# 单标签互斥分类 + 多维语义列同步汇总（自动校验分类合计 === 分母）
+node "<Q>/scripts/quali.mjs" corpus aggregate analysis-dataset.jsonl \
   --corpus normalized-corpus.jsonl --by code --cross group \
-  --partition primary-theme --out metrics-ledger.json
+  --dims sentiment,brand_stance --partition primary-theme --out metrics-ledger.json
 
 # 多标签分类（不传 --partition，防止伪造 100% 互斥构成）
-node "<Q>/scripts/quali.mjs" corpus aggregate coded-corpus.jsonl \
+node "<Q>/scripts/quali.mjs" corpus aggregate analysis-dataset.jsonl \
   --corpus normalized-corpus.jsonl --by codes --cross group \
   --out metrics-ledger.json
 ```
@@ -101,11 +104,11 @@ node "<Q>/scripts/quali.mjs" check <run-dir>
 
 ## 报告表达
 
-单源编译同时产出内容 100% 同源的 `report.md` 与单文件离线 `report.html`：
+单源编译同时产出 100% 全展开的 `report.md` 与瑞士纸白`渐进折叠（Progressive Disclosure）`单文件离线 `report.html`：
 
-- **主视觉**：直标频次与占比的水平 SVG 条形图（直接绑定 `metrics-ledger.json`）+ 主题张力与反证卡片（呈现定义、内部张力、分群差异与反证边界）；
-- **页面顺序**：一句话核心诊断与优先行动 → 数据来源与样本账目 → 主题频次分布图与主题张力剖面 → 分主题原音证据与反证 → 折叠附录（抽样、编码参数、机器定位索引与局限）。
-- **正文可读性规范**：正文只保留短可读代号（如 `[E01]`），所有 `record_id`、`locator` 与原始文件名收进折叠附录。
+- **主视觉**：零圆角直标频次与占比的水平 SVG 条形图（直接绑定 `metrics-ledger.json`，深朱红 `#AE3A28` 锁定真实最大值）+ 折叠式主题编码明细，与合并后的主张卡共享主题锚点，主栏内联 1–2 条精选原音，其余佐证与反证检索收纳于原生 `<details>`；
+- **页面顺序**：纸白首屏一句话核心观察判断与优先试点建议 → 数据来源与样本账目 → 主题频次分布图与折叠编码明细 → 合并主张卡（原音与反证渐进折叠）→ 折叠完整指标表与技术附录（抽样、编码参数、机器定位索引与局限）。
+- **正文可读性规范与观察性表达**：正文只保留短可读代号（如 `[E01]`）与观察性短题（隔离因果说服动词），所有 `record_id`、`locator` 与原始文件名收进折叠附录。
 
 ## 专属 Gate
 

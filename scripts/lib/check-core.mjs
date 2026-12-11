@@ -5,13 +5,20 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { cliFail, parseStrictArgs, strFlag } from './cli-args.mjs';
+import {
+  parseJsonlSnapshot,
+  resolveAnalysisDatasetPath,
+  validateDatasetSnapshot,
+} from './dataset-snapshot.mjs';
 import { invokeFactCheck, resolveFactCheckCli } from './fact-check-client.mjs';
+import { validateRepairedLineageInSourceIndex } from './repaired-lineage.mjs';
 import { compileReportArtifacts } from './render-core.mjs';
 import { validateReportHtml } from './report-assembly.mjs';
 import { findRawHtmlInObject, validateWithContract } from './schema.mjs';
 import {
   hasPlaceholders,
   readJson,
+  stripCalendarDates,
   validateEvidenceAgainstCorpus,
   validateEvidenceAndClaims,
   validateMetrics,
@@ -23,11 +30,13 @@ export const CHECK_HELP = `用法：
 
 唯一确定性定性完成门禁：
   1. 调用 planners-fact-check 校验 source-index.json，硬拦截 provenance="unverified_summary" 来源支撑 approved 主张；
+     同时强制校验带 repaired_from 修复溯源的来源（未改动原件 provenance="source" + 非 excluded/unread + 修复脚本/repair-log.md/工作文件哈希一致）；
   2. 校验 evidence-index.json 逐字回溯至 normalized-corpus.jsonl（含脱敏声明强制检查与短句防断章提示）；
+     若运行目录存在不可变分析底表 analysis-dataset.jsonl（向下兼容存量 coded-corpus.jsonl），同步校验 record_id 与不可变原始列零篡改；
   3. 强制校验独立说话者/独立语境支持、显式反证或反证检索记录、禁止 evidence_role="unassigned"；
-  4. 校验 metrics-ledger.json（支持 ratio 与 scalar）百分比/分数复算及 MD+HTML 双向整词数字扫描；
+  4. 校验 metrics-ledger.json（支持 ratio 与 scalar）全量算式/分区复算、report-spec 绑定指标正向核验及 MD+HTML 全量反向未登记数字扫描；
   5. 校验所有 approved 主张与引用代号真实出现在 report.md 与 report.html、拦截 report-spec.json 原始 HTML；
-  6. 通过后写出 verified-analysis.json 并经 planners-fact-check 登记为 verified_analysis 交接层。
+  6. 通过后写出 verified-analysis.json（优先挂链 analysis-dataset.jsonl，向后兼容 coded-corpus.jsonl）并经 planners-fact-check 登记为 verified_analysis 交接层。
 
 选项：
   --strict-files           校验来源台账时缺失源文件视为硬错误
@@ -85,7 +94,9 @@ function toPosixRelative(fromDir, toAbs) {
 }
 
 function stripThousands(s) {
-  return String(s).replace(/[,，]/g, '');
+  // Only strip ASCII thousands separators (e.g. 1,501 or 1,234,567.5); never eat Chinese clause comma `，`
+  // which otherwise glues adjacent metrics like `87/306，28.4%` into `87/30628.4%`.
+  return String(s).replace(/(?<=\d),(?=\d{3}(?:,\d{3})*(?!\d))/g, '');
 }
 
 function escapeRegExp(s) {
@@ -102,7 +113,7 @@ function decodeHtmlEntities(text) {
     .replaceAll('&#39;', "'");
 }
 
-function extractHtmlVisibleText(html, { stripAppendix = false } = {}) {
+function extractHtmlVisibleText(html, { stripAppendix = false, stripMetricsLedger = false } = {}) {
   let src = String(html ?? '');
   src = src
     .replace(/<head\b[\s\S]*?<\/head>/gi, ' ')
@@ -113,8 +124,20 @@ function extractHtmlVisibleText(html, { stripAppendix = false } = {}) {
     src = src.replace(/<section\b[^>]*\bid=["']sources["'][^>]*>[\s\S]*?<\/section>/gi, ' ');
     src = src.replace(/<footer\b[\s\S]*?<\/footer>/gi, ' ');
   }
+  if (stripMetricsLedger) {
+    src = src.replace(/<section\b[^>]*\bid=["']metrics["'][^>]*>[\s\S]*?<\/section>/gi, ' ');
+    src = src.replace(/<details\b[^>]*\b(?:id=["']metrics["']|data-section=["']metrics(?:-ledger)?["'])[^>]*>[\s\S]*?<\/details>/gi, ' ');
+  }
   const text = decodeHtmlEntities(src.replace(/<[^>]+>/g, ' '));
   return text.replace(/\s+/g, ' ').trim();
+}
+
+function extractMdNarrativeForMetricCheck(md) {
+  let src = String(md ?? '');
+  const appendixIdx = src.search(/^##\s+附录/m);
+  if (appendixIdx >= 0) src = src.slice(0, appendixIdx);
+  src = src.replace(/(?:^|\r?\n)##\s+(?:关键|完整)?指标(?:账本|台账)[^\n]*\r?\n[\s\S]*?(?=\r?\n##\s+|$)/g, '\n');
+  return src;
 }
 
 function extractMdBodyForNumberScan(md) {
@@ -133,11 +156,19 @@ function normalizeWhitespace(text) {
 
 /**
  * Whole-number boundary match: `2.6%` never matches inside `12.6%`; `547` never matches `2547`.
+ * Integer percentage tokens (`34%`) also match their exact one-decimal equivalent (`34.0%`, and vice versa)
+ * while still rejecting `134.0%` or `34.5%`.
  */
 export function containsMetricToken(text, token) {
   if (!/^\d/.test(token)) return text.includes(token);
   const haystack = stripThousands(text);
-  const needle = escapeRegExp(stripThousands(token));
+  const normToken = stripThousands(token).replace('％', '%');
+  const intPctMatch = normToken.match(/^(\d+)(?:\.0)?%$/);
+  if (intPctMatch) {
+    const intPart = escapeRegExp(intPctMatch[1]);
+    return new RegExp(`(?<![\\d.])${intPart}(?:\\.0)?[%％](?![\\d.])`).test(haystack);
+  }
+  const needle = escapeRegExp(normToken);
   return new RegExp(`(?<![\\d.])${needle}(?![\\d.])`).test(haystack);
 }
 
@@ -158,6 +189,43 @@ function collectVisualEvidenceIds(node, out = new Set()) {
     }
   }
   for (const val of Object.values(node)) collectVisualEvidenceIds(val, out);
+  return out;
+}
+
+/**
+ * Collect every metric_id explicitly bound in report-spec.json:
+ * - top-level `metric_refs`
+ * - method visual diagram bindings (`frequency_metric_ids`, `themes[].metric_id`, etc.)
+ * - executive / summary metric slots (`metric_id`, `*_metric_id`, `metric_ids`, `*_metric_ids`, `*_metric_refs`)
+ */
+export function collectBoundMetricIds(reportSpec) {
+  const out = new Set();
+  const visit = (node) => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      for (const item of node) visit(item);
+      return;
+    }
+    for (const [key, val] of Object.entries(node)) {
+      if (key === 'metric_id' || key.endsWith('_metric_id')) {
+        if (typeof val === 'string' && val.trim()) out.add(val.trim());
+      } else if (
+        key === 'metric_ids'
+        || key === 'metric_refs'
+        || key.endsWith('_metric_ids')
+        || key.endsWith('_metric_refs')
+      ) {
+        if (Array.isArray(val)) {
+          for (const id of val) {
+            if (typeof id === 'string' && id.trim()) out.add(id.trim());
+          }
+        }
+      } else if (val && typeof val === 'object') {
+        visit(val);
+      }
+    }
+  };
+  visit(reportSpec);
   return out;
 }
 
@@ -274,11 +342,8 @@ function buildRegisteredNumberPool({ metrics, evidenceEntries, claims = [], repo
 const QUANTIFIER_AFTER_RE = /^\s*(?:条(?![件款])|人|份|次|篇|名|户|位|家|倍|分(?![析类群布层段离额工享割散化别歧钟辨配解])|元|万|亿|个样本)/;
 const ORDINAL_BEFORE_RE = /第\s*$/;
 
-function scanUnregisteredNumbers(text, registered) {
-  const scrubbed = String(text ?? '')
-    .replace(/[0-9a-f]{12,}/gi, ' ')
-    .replace(/\d{4}[-/.年]\d{1,2}(?:[-/.月]\d{1,2}日?)?/g, ' ')
-    .replace(/\d{4}\s*年/g, ' ')
+export function scanUnregisteredNumbers(text, registered) {
+  const scrubbed = stripCalendarDates(String(text ?? '').replace(/[0-9a-f]{12,}/gi, ' '))
     .replace(/\d+(?:\.\d+)?°/g, ' ')
     .replace(/\b[A-Za-z_]+\d+[A-Za-z0-9_-]*\b/g, ' ');
 
@@ -378,17 +443,14 @@ async function registerVerifiedAnalysisHandoff({
   }
 
   const manifestPath = path.join(runDir, 'verified-analysis.json');
-  const codedCorpusPath = firstExisting([
-    path.join(runDir, 'coded-corpus.jsonl'),
-    path.join(runDir, 'work', '03_analysis', 'coded-corpus.jsonl'),
-  ]);
+  const datasetInfo = resolveAnalysisDatasetPath(runDir);
 
   const rawArtifactPairs = [
     { role: 'evidence_index', abs: evidencePath },
     { role: 'claim_ledger', abs: claimsPath },
     ...(metricsPath ? [{ role: 'metrics_ledger', abs: metricsPath }] : []),
     { role: 'report_markdown', abs: reportMdPath },
-    ...(codedCorpusPath ? [{ role: 'coded_corpus', abs: codedCorpusPath }] : []),
+    ...(datasetInfo ? [{ role: datasetInfo.artifactRole, abs: datasetInfo.path }] : []),
   ];
 
   const manifestArtifacts = rawArtifactPairs.map(({ role, abs }) => ({
@@ -561,6 +623,11 @@ export async function runCheckCommand(argv) {
     } catch (err) {
       addErr('source_index_validator_error', `无法调用 planners-fact-check 校验来源台账：${err.message}`);
     }
+
+    if (sourceIndexDoc) {
+      const repRes = validateRepairedLineageInSourceIndex(sourceIndexDoc, sourceIndexPath);
+      for (const e of repRes.errors) addErr(e.code, e.message);
+    }
   }
 
   // Gate 7a: Validate report-spec.json contract & reject raw HTML if present
@@ -642,6 +709,27 @@ export async function runCheckCommand(argv) {
     }
   }
 
+  // Gate 2b: Validate optional analysis-dataset.jsonl (priority) or legacy coded-corpus.jsonl snapshot
+  let datasetSnapshot = null;
+  const datasetInfo = resolveAnalysisDatasetPath(runDir);
+  if (datasetInfo) {
+    const parsedDs = parseJsonlSnapshot(datasetInfo.path);
+    for (const e of parsedDs.errors) addErr(e.code, e.message);
+    if (parsedDs.errors.length === 0) {
+      const dsVal = validateDatasetSnapshot(parsedDs.records, corpusById, {
+        label: path.basename(datasetInfo.path),
+      });
+      for (const e of dsVal.errors) addErr(e.code, e.message);
+      datasetSnapshot = {
+        kind: datasetInfo.kind,
+        path: datasetInfo.path,
+        sha256: parsedDs.sha256,
+        row_count: dsVal.rowCount,
+        semantic_columns: dsVal.semanticColumns,
+      };
+    }
+  }
+
   if (evidenceDoc && claimsDoc) {
     const ecRes = validateEvidenceAndClaims(evidenceDoc, claimsDoc, {
       corpusById,
@@ -655,6 +743,7 @@ export async function runCheckCommand(argv) {
   }
 
   // Gate 6a: Metrics ledger (ratio + scalar + arithmetic + partitions)
+  const boundMetricIds = collectBoundMetricIds(reportSpec);
   let metricsDoc = null;
   let metrics = [];
   if (metricsPath) {
@@ -667,11 +756,20 @@ export async function runCheckCommand(argv) {
       metrics = mRes.metrics;
       errors.push(...mRes.errors);
       warnings.push(...mRes.warnings);
+      const metricsById = new Map();
+      for (const m of metrics) {
+        if (m?.metric_id) metricsById.set(m.metric_id, m);
+      }
+      for (const boundId of boundMetricIds) {
+        if (!metricsById.has(boundId)) {
+          addErr('unknown_metric_ref', `report-spec.json 绑定的指标 ${boundId} 在 metrics-ledger.json 中不存在`);
+        }
+      }
     } catch (err) {
       addErr('metrics_parse_error', `metrics-ledger.json 解析失败：${err.message}`);
     }
-  } else if (Array.isArray(reportSpec?.metric_refs) && reportSpec.metric_refs.length > 0) {
-    addErr('missing_metrics_ledger', 'report-spec.json 引用了 metric_refs 但缺少 metrics-ledger.json');
+  } else if (boundMetricIds.size > 0) {
+    addErr('missing_metrics_ledger', 'report-spec.json 绑定了核心指标但缺少 metrics-ledger.json');
   }
 
   // Gate 6b + 7b: Report files existence, placeholders, offline HTML contract, metrics bidirectional scan, claim/handle closure
@@ -688,7 +786,9 @@ export async function runCheckCommand(argv) {
   const diskHtmlSha256 = htmlBuf ? crypto.createHash('sha256').update(htmlBuf).digest('hex') : null;
   const htmlVisibleAll = htmlExists ? extractHtmlVisibleText(html, { stripAppendix: false }) : '';
   const htmlVisibleBody = htmlExists ? extractHtmlVisibleText(html, { stripAppendix: true }) : '';
+  const htmlVisibleNarrative = htmlExists ? extractHtmlVisibleText(html, { stripAppendix: true, stripMetricsLedger: true }) : '';
   const mdBody = mdExists ? extractMdBodyForNumberScan(markdown) : '';
+  const mdNarrative = mdExists ? extractMdNarrativeForMetricCheck(markdown) : '';
 
   // Pre-compile expected single-source artifacts in memory so placeholder checks distinguish
   // legitimate verbatim user quotes containing `{{...}}` from real/hand-injected unresolved slots.
@@ -741,14 +841,18 @@ export async function runCheckCommand(argv) {
     for (const e of htmlCheck.errors) addErr(e.code, `report.html: [${e.code}] ${e.message}`);
   }
 
-  // Forward whole-number metric token check on BOTH report.md and report.html visible text
-  if (metrics.length && mdExists && htmlExists) {
+  // Forward whole-number metric token check scoped ONLY to metrics explicitly bound in report-spec.json
+  // (metric_refs, method visual diagrams, or summary metric slots); check against narrative + diagram body
+  // (excluding the auto-rendered full metrics ledger table) so bound metrics cannot silently vanish from
+  // prose/diagrams, while unbound auxiliary backup aggregates never force prose bloat.
+  if (metrics.length && boundMetricIds.size > 0 && mdExists && htmlExists) {
     for (const metric of metrics) {
+      if (!boundMetricIds.has(metric.metric_id)) continue;
       for (const token of metric.report_tokens ?? []) {
-        if (!containsMetricToken(markdown, token)) {
+        if (!containsMetricToken(mdNarrative, token)) {
           addErr('missing_metric_token', `report.md 缺少指标字面 ${metric.metric_id}: ${token}`);
         }
-        if (!containsMetricToken(htmlVisibleAll, token)) {
+        if (!containsMetricToken(htmlVisibleNarrative, token)) {
           addErr('missing_metric_token', `report.html 缺少指标字面 ${metric.metric_id}: ${token}`);
         }
       }
@@ -882,6 +986,7 @@ export async function runCheckCommand(argv) {
     run_dir: runDir,
     valid,
     stats,
+    ...(datasetSnapshot ? { dataset_snapshot: datasetSnapshot } : {}),
     ...(parity ? { parity } : {}),
     errors,
     warnings,

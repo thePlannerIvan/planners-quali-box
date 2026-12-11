@@ -234,7 +234,7 @@ function renderDiagramFrame({ title, meta = '', metaTone = 'muted', svg, caption
 }
 
 function renderSectionShell({ id, navTitle, kicker, headline, dek = '', body }) {
-  return `<section class="section" id="${escHtml(id)}" data-nav-title="${escHtml(navTitle)}">
+  return `<section class="section" id="${escHtml(id)}" data-nav-title="${escHtml(navTitle)}" tabindex="-1">
     <p class="eyebrow">${escHtml(kicker)}</p>
     <h2>${escHtml(headline)}</h2>
     ${dek ? `<p class="dek">${escHtml(dek)}</p>` : ''}
@@ -303,7 +303,7 @@ function renderOgilvyLadderSvg(levels) {
   const indentStep = 24;
   let curY = 6;
 
-  // Deepest level whose status is NOT insufficient becomes the deep #111111 anchor block
+  // Deepest level whose status is NOT insufficient becomes the deep #1A1A18 anchor block
   let anchorIdx = -1;
   for (let i = levels.length - 1; i >= 0; i -= 1) {
     if (levels[i].status !== 'insufficient') {
@@ -382,7 +382,7 @@ function renderOgilvyLadderSvg(levels) {
     curY += blockH + (hasFillBand ? 12 : 8);
   }
 
-  // If stopped before L4, append honest L4 truncation band in #F6F6F2 with dashed top rule
+  // If stopped before L4, append honest L4 truncation band in SURFACE_SUBTLE (#F5F5F0) with dashed top rule
   const hasL4 = levels.some((l) => l.level === 'L4');
   if (!hasL4) {
     const lastLevel = levels[levels.length - 1]?.level || 'L3';
@@ -615,7 +615,7 @@ function renderNeedscopeSvg(markers) {
 
   const labelMode = crowded ? 'numbered-legend' : 'inline-callout';
 
-  // Unit-vector dashed #B8321A migration arrow from experience/intent to desired
+  // Unit-vector dashed #AE3A28 migration arrow from experience/intent to desired
   const desiredPt = plotted.find((p) => p.m.role === 'desired');
   const originPt = plotted.find((p) => p.m.role === 'consumer_experience') ?? plotted.find((p) => p.m.role === 'brand_intent');
   let migrationArrowSvg = '';
@@ -632,7 +632,7 @@ function renderNeedscopeSvg(markers) {
     migrationArrowSvg = `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${ACCENT}" stroke-width="2" stroke-dasharray="4 3" marker-end="url(#${arrowId})"/>`;
   }
 
-  // Subtle 60-degree radial sector guides (ultra-faint #F1F1EC) to keep 6-archetype spatial structure visible without rainbow clutter
+  // Subtle 60-degree radial sector guides (GRID_HAIRLINE #EFEFE9) to keep 6-archetype spatial structure visible without rainbow clutter
   const sectorGuides = [30, 90, 150, 210, 270, 330].map((deg) => {
     const p = polarToXY(deg, outerR);
     return svgRule({ x1: cx, y1: cy, x2: p.x, y2: p.y, stroke: GRID_HAIRLINE, width: 1 });
@@ -911,7 +911,7 @@ function renderTbwaBridgeSvg(dp) {
     renderSvgTextLines({ x: rightColX, topY: topY + 42, lines: visTitle, fontSize: 16, lineHeight: 1.36, fill: INK, fontWeight: '800', fontFamily: FONT_DISPLAY }),
     renderSvgTextLines({ x: rightColX, topY: topY + 42 + visH + 12, lines: actLines, fontSize: 12.5, lineHeight: 1.48, fill: INK_SECONDARY }),
 
-    // Bottom Fine-Line Guardrail Band (#FAF1EF)
+    // Bottom Fine-Line Guardrail Band (ACCENT_SOFT #FAF2F0)
     svgBlock({ x: padX, y: fineY, width: rightX - padX, height: fineH, fill: ACCENT_SOFT }),
     svgRule({ x1: padX, y1: fineY, x2: rightX, y2: fineY, stroke: AXIS_STRONG, width: 1 }),
     svgText({ x: padX + 14, y: fineY + 25.5, text: '失守红线', size: 12, weight: '800', fill: ACCENT }),
@@ -1039,7 +1039,7 @@ function renderLeviStraussSvg(opp, tr, hypotheses) {
     svgText({ x: cx, y: axisY - 18, text: '二元对立轴', size: 11.5, weight: '800', fill: ACCENT, anchor: 'middle' }),
     svgRule({ x1: cx, y1: axisY + 10, x2: cx, y2: medY, stroke: ACCENT, width: 1.8 }),
 
-    // Central Mediator Anchor Block (#111111)
+    // Central Mediator Anchor Block (#1A1A18)
     svgBlock({ x: medX, y: medY, width: medW, height: medH, fill: INK }),
     renderSvgTextLines({ x: medX + 22, topY: medY + 14, lines: medHeaderLines, fontSize: 11.5, lineHeight: 1.35, fill: INVERSE_ACCENT, fontWeight: '700' }),
     renderSvgTextLines({ x: medX + 22, topY: medY + 14 + medHeaderH + 8, lines: formulaLines, fontSize: 13.5, lineHeight: 1.4, fill: INVERSE_TEXT, fontWeight: '700', fontFamily: FONT_MONO }),
@@ -1448,7 +1448,7 @@ function renderBrandCommunityNetworkSvg(visual) {
     svgText({ x: Math.round((leftX + panelW + brandCx - 64) / 2), y: brandCy - 8, text: '成员 ↔ 品牌', size: 11, weight: '600', fill: INK_MUTED, anchor: 'middle' }),
     svgText({ x: Math.round((brandCx + 64 + rightPanelX) / 2), y: brandCy - 8, text: '品牌 ↔ 成员', size: 11, weight: '600', fill: INK_MUTED, anchor: 'middle' }),
 
-    // Central Brand Hub (#111111 circle with vermilion accent ring when established)
+    // Central Brand Hub (#1A1A18 circle with vermilion accent ring when established)
     `<circle cx="${brandCx}" cy="${brandCy}" r="60" fill="${INK}" stroke="${isEstablished ? ACCENT : AXIS_STRONG}" stroke-width="${isEstablished ? '2.5' : '1.5'}"/>`,
     svgText({ x: brandCx, y: brandCy - 18, text: '品牌枢纽', size: 11, weight: '700', fill: INVERSE_ACCENT_SOFT, anchor: 'middle' }),
     renderSvgTextLines({ x: brandCx, topY: brandCy - 4, lines: brandNameLines, fontSize: 13, lineHeight: 1.34, fill: INVERSE_TEXT, fontWeight: '800', anchor: 'middle', fontFamily: FONT_DISPLAY }),
@@ -1547,16 +1547,23 @@ export function renderMethodSection(method, visual, { evidenceById, metricsById 
         const freqTag = theme.count !== undefined && theme.denominator !== undefined
           ? renderStatusTag(`${theme.count}/${theme.denominator}${theme.percentage !== undefined ? ` · ${theme.percentage}%` : ''}`, 'accent')
           : '';
-        return `<article class="finding">
+        return `<article class="data-card">
           <div class="finding-head"><span class="eyebrow">${escHtml(theme.theme_id)}</span>${freqTag}</div>
           <h3>${escHtml(theme.name)}</h3>
-          <p class="reasoning">${escHtml(theme.definition)}</p>
+          <p class="card-copy">${escHtml(theme.definition)}</p>
           <p class="meta-line"><b>内部张力：</b>${escHtml(theme.tension)}</p>
           ${theme.segment_contrast ? `<p class="meta-line"><b>分群对比：</b>${escHtml(theme.segment_contrast)}</p>` : ''}
           <div class="counter"><b>反证与边界：</b>${escHtml(theme.counter_note)}</div>
           ${renderHandleBadgesHtml(theme.evidence_ids, evidenceById)}
         </article>`;
       }).join('\n');
+
+      const themeFoldHtml = themeCardsHtml
+        ? `<details class="fold fold--panel" data-fold="theme-breakdown">
+            <summary>展开编码主题定义、张力与边界明细</summary>
+            <div class="theme-fold-grid">${themeCardsHtml}</div>
+          </details>`
+        : '';
 
       const html = renderSectionShell({
         id: 'method-inductive',
@@ -1569,8 +1576,8 @@ export function renderMethodSection(method, visual, { evidenceById, metricsById 
           meta: diagLabel,
           metaTone: 'muted',
           svg: barSvg,
-          caption: '深朱红单点锁定最高频核心主题，数值直接源自已校验指标账本。',
-        }) : ''}${themeCardsHtml}`,
+          caption: '低饱和深朱红单点锁定最高频核心主题，数值直接源自已校验指标账本；各主题明细默认折叠，与下方核心主张卡片合并呈阅。',
+        }) : ''}${themeFoldHtml}`,
       });
 
       return { md: mdLines.join('\n').trimEnd(), html };
@@ -1730,7 +1737,7 @@ export function renderMethodSection(method, visual, { evidenceById, metricsById 
           meta: '逐层推进 · 缺证即止',
           metaTone: 'strong',
           svg: ladderSvg,
-          caption: '纯黑锚定块标识当前最高已证推理层级；浅灰虚线顶带标识未达证据门槛的诚实降级边界。',
+          caption: '深墨锚定块标识当前最高已证推理层级；浅灰虚线顶带标识未达证据门槛的诚实降级边界。',
         })}${renderDiagramFrame({
           title: `文化张力矩阵：${visual.tension.title}`,
           meta: '旧规范 ⟷ 新渴望',

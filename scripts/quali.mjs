@@ -4,7 +4,7 @@
  *
  * 子命令群：
  *   ingest    将 CSV/TSV/JSON/JSONL/Excel 规范化为稳定 record_id 语料并经 planners-fact-check 批量写入盖章来源台账
- *   corpus    零重型 ML 依赖的原生语料分析原语（profile / sample / search / group / aggregate）
+ *   corpus    零重型 ML 依赖的原生语料分析原语（profile / sample / search / group / prepack / expand / aggregate）
  *   render    从单一结构化 report-spec.json 同步编译同源 report.md 与离线单文件 report.html
  *   check     唯一确定性定性完成门禁（来源/原音/独立性/反证/指标复算/双格式闭环 + verified_analysis 自动登记）
  */
@@ -23,10 +23,10 @@ export const ROOT_HELP = `用法：
   node quali.mjs --help
 
 命令：
-  ingest        将 CSV/TSV/JSON/JSONL/Excel 语料规范化为稳定 record_id 语料并批量写入盖章 source-index.json
-  corpus        零重型 ML 依赖的原生语料工具箱（profile / sample / search / group / aggregate）
-  render        从单一结构化 report-spec.json 同步编译同源 report.md 与离线单文件 report.html
-  check         唯一确定性完成门禁（含来源等级、逐字回溯、独立性、反证、指标复算、成稿闭环与 verified_analysis 登记）
+  ingest        将 CSV/TSV/JSON/JSONL/Excel 语料规范化为稳定 record_id 语料并批量写入盖章 source-index.json（支持可选 repaired_from 脏数据修复溯源与上游 analysis-dataset.jsonl 主键继承）
+  corpus        零重型 ML 依赖的原生语料工具箱（profile / sample / search / group / prepack / expand / aggregate；优先支持不可变 analysis-dataset.jsonl 并向后兼容 coded-corpus.jsonl）
+  render        从单一结构化 report-spec.json 同步编译同源 report.md 与离线单文件 report.html（自动校验并透传 analysis-dataset.jsonl / coded-corpus.jsonl 快照）
+  check         唯一确定性完成门禁（含来源等级、repaired_from 修复溯源、analysis-dataset.jsonl 原始列不可变校验、逐字回溯、独立性、反证、指标复算、成稿闭环与 verified_analysis 登记）
   visual-smoke  单次无头 Chromium 会话检查桌面 1440×900 首屏、方法主图、移动 390px、打印布局与零控制台错误
 `;
 

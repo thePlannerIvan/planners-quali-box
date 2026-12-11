@@ -26,12 +26,12 @@
 
 **边界与命名**：Jennifer Aaker 五维仅作定性比较镜头，将语料中的人格化表达与五维逐项对照并单列本地超出维度，保持无总分定性描述；同时保持与 David Aaker 品牌身份体系、Jung 十二原型和 NeedScope 六空间各自独立。
 
-## 跨箱交接指引（`planners-quali-box` → `planners-quanti-box`）
+## 跨箱交接指引（`planners-quali-box` ⇄ `planners-quanti-box`）
 
-当任务需要把定性发现推进至统计建模、显著性检验或品牌资产测量（如 Kantar MDS、BAV、Ipsos BVC）时，保持定性产出为无评分证据与编码语料，按标准跨箱接力协议直接交接给 `planners-quanti-box`：
+当任务需要把定性发现推进至统计建模、显著性检验或品牌资产测量（如 Kantar MDS、BAV、Ipsos BVC）时，保持定性产出为无评分证据与不可变`分析底表（Analysis Dataset）`，按标准跨箱接力协议直接交接给 `planners-quanti-box`：
 
-1. **交接载体**：交付保留全部 `record_id` 与校准编码列的`编码语料（coded-corpus）`（`coded-corpus.jsonl`），以及通过 `quali.mjs check` `门禁（Gate）`校验并登记为`可继承的分析结果（verified_analysis）`（`audit_layer.mode: "verified_analysis"`）的 `verified-analysis.json`、`source-index.json` 与 `evidence-index.json`。
-2. **下游消费**：`planners-quanti-box` 直接读入 `coded-corpus.jsonl` 与原表数值列做统计分析，并在定量报告证据区通过 `evidence_id` 合法引用定性箱已验证原音，自动继承上游 `provenance` 上限与全部 `blind_spots[]`。
+1. **交接载体**：交付保留全部 `record_id`、不可变原始列及主主题与多维已校准结构化语义列（如情绪、品牌立场、实体、竞品、摩擦标签、意图）的不可变`分析底表（Analysis Dataset）`快照（`analysis-dataset.jsonl`，向下兼容历史项目的 `coded-corpus.jsonl`），以及通过 `quali.mjs check` `门禁（Gate）`校验并登记为`可继承的分析结果（verified_analysis）`（`audit_layer.mode: "verified_analysis"`）的 `verified-analysis.json`、`source-index.json` 与 `evidence-index.json`。
+2. **下游消费与往返钻取**：`planners-quanti-box` 直接读入 `analysis-dataset.jsonl` 开展分群统计、交叉显著性与建模，并在定量报告证据区通过 `evidence_id` 合法引用定性箱已验证原音，自动继承上游 `provenance` 上限与全部 `blind_spots[]`；若下游回写新的定量分层列，下一轮可继承同一 `record_id` 不可变快照继续往返钻取。
 
 ## 来源
 

@@ -15,17 +15,17 @@
 
 ## 数据与预处理
 
-### 小样本（少于约 500 条）
+### 小样本（少于约 300 条）
 
-全量或分层阅读，开放编码后人工合并主题。不要为了运行脚本扩充伪样本。
+全量或分层阅读，经异质小样本校准编码本后直接语义编码，写入不可变`分析底表（Analysis Dataset）`（`analysis-dataset.jsonl`）。不要为了运行脚本扩充伪样本。
 
-### 中大型样本
+### 中大型样本（`>300` 条）
 
 使用统一原生语料工具箱（零重型 ML 依赖，全程锁定 `record_id`）：
 
 1. 运行 `node "<Q>/scripts/quali.mjs" corpus profile <normalized-corpus.jsonl>` 识别精确重复、刷屏模板、说话者集中度与分布结构；
-2. 运行 `node "<Q>/scripts/quali.mjs" corpus sample` 组合 `stratified`、`extremes`、`tail` 与 `boundary` 生成可复现校准与深读样本，再以语义编码产出 `coded-corpus.jsonl`；
-3. 运行 `node "<Q>/scripts/quali.mjs" corpus aggregate` 确定性汇总主题分布并写入 `metrics-ledger.json`。
+2. 运行 `node "<Q>/scripts/quali.mjs" corpus sample` 组合 `stratified`、`extremes`、`tail` 与 `boundary` 生成可复现校准样本，再按 [references/stages.md](stages.md) 执行四段式`聚类审计编码（Cluster-Audited Coding）`（`corpus prepack` → 旗舰 `cluster-audit.md` 审验分流 → 30–50 行复核 → `corpus expand` 100% 展开回写不可变 `analysis-dataset.jsonl`）；
+3. 运行 `node "<Q>/scripts/quali.mjs" corpus aggregate` 确定性汇总主题与多维语义分布并写入 `metrics-ledger.json`。
 
 抽样与编码参数（策略、随机种子、分层字段、排除的刷屏簇）须如实记入方法附录；主题数由材料决定，不设固定配额。
 
@@ -62,7 +62,7 @@
 
 ## 报告表达
 
-将结论与 L1–L4 下潜结构写入 `report-spec.json`（`method: "ogilvy"`），运行 `node "<Q>/scripts/quali.mjs" render <run-dir>` 经`单源编译（Single-source render）`一次生成同源 `report.md` 与单文件 `report.html`。视觉采用 Swiss Editorial 无框缩进大序号纵深阶梯（最高已证层级采用纯黑锚定块，缺证时显式呈现浅灰虚线降级带以`按证据强度限定结论`）配深朱红中轴文化张力矩阵，不使用通用仪表盘。
+将结论与 L1–L4 下潜结构写入 `report-spec.json`（`method: "ogilvy"`），运行 `node "<Q>/scripts/quali.mjs" render <run-dir>` 经`单源编译（Single-source render）`一次生成同源 `report.md` 与单文件 `report.html`。视觉采用瑞士纸白出版风（Swiss Paper-White Editorial）无框缩进大序号纵深阶梯（最高已证层级采用深墨 `#1A1A18` 锚定块，缺证时显式呈现浅灰虚线降级带以`按证据强度限定结论`）配深朱红（`#AE3A28`）中轴文化张力矩阵，不使用通用仪表盘。
 
 页面顺序：一句话文化判断与行动建议 → 数据来源 → L1–L4 下潜地图 → L1/L2 洞察篇章 → L3 张力桥 → 条件性 L4 → 证据、方法与限制。
 

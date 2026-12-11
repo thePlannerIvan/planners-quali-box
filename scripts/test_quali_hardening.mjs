@@ -20,7 +20,7 @@ import { moduleScript } from './lib/planners-modules.mjs';
 import { runQualiCli } from './quali.mjs';
 import { CliExit } from './lib/cli-args.mjs';
 import { invokeFactCheck } from './lib/fact-check-client.mjs';
-import { computeProvenanceCeiling } from './lib/check-core.mjs';
+import { collectBoundMetricIds, computeProvenanceCeiling, containsMetricToken } from './lib/check-core.mjs';
 import { compileReportArtifacts, humanizeProvenance } from './lib/render-core.mjs';
 import { assembleReport, CANONICAL_WATERMARK, validateReportHtml } from './lib/report-assembly.mjs';
 import { findRawHtmlInObject, validateWithContract } from './lib/schema.mjs';
@@ -1348,6 +1348,343 @@ test('Slice 7: report-spec.schema.json and quali check reject evidence_role="una
     );
   }
 });
+
+// ===========================================================================
+// Slice 8 (Wave 1 Q-03): Metric gate calibration & 4-digit ratio date regex
+// ===========================================================================
+
+test('Slice 8 (Q-03): unbound auxiliary backup metrics in metrics-ledger.json never trigger false missing_metric_token', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-q03-aux-'));
+  t.after(() => rmDir(dir));
+
+  const { runDir, metricsDoc } = await createMinimalRun(dir, {
+    specPatch: (s) => {
+      // Explicitly bind only m-notice and m-clear; auxiliary cross-tab metrics are NOT bound
+      s.metric_refs = ['m-notice', 'm-clear'];
+      return s;
+    },
+  });
+
+  // Case A: Render cleanly with auxiliary backup metrics present in metrics-ledger.json (not cited in prose/diagram)
+  const withAux = structuredClone(metricsDoc);
+  withAux.metrics.push(
+    {
+      metric_id: 'aux-crosstab-1',
+      kind: 'ratio',
+      label: '辅助交叉表分组A占比',
+      numerator: 17,
+      denominator: 50,
+      percentage: 34,
+      filter: 'BrandA × 续费分组（辅助备份）',
+      generation: 'quali corpus aggregate --by code --cross group',
+      report_tokens: ['17/50', '34%'],
+    },
+    {
+      metric_id: 'aux-crosstab-2',
+      kind: 'scalar',
+      label: '辅助中位回复长度',
+      value: 28,
+      unit: '字',
+      denominator_note: '辅助备份中位数',
+      filter: '全部备份评论',
+      generation: 'quali corpus profile text_length.median',
+      report_tokens: ['28字'],
+    },
+  );
+  fs.writeFileSync(path.join(runDir, 'metrics-ledger.json'), JSON.stringify(withAux, null, 2));
+  assert.equal((await runCli(['render', runDir])).status, 0);
+
+  const chkClean = await runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(chkClean.status, 0, `unbound auxiliary backup metrics must pass cleanly:\n${chkClean.stdout}\n${chkClean.stderr}`);
+
+  // Case B: Even when an unbound auxiliary metric's tokens do not appear in report.md/report.html at all,
+  // check must NOT emit missing_metric_token for the unbound auxiliary metric.
+  const extraAux = structuredClone(withAux);
+  extraAux.metrics.push({
+    metric_id: 'aux-unrendered-backup',
+    kind: 'ratio',
+    label: '未写入正文备份交叉项',
+    numerator: 11,
+    denominator: 40,
+    percentage: 27.5,
+    filter: '未入正文备份指标',
+    generation: 'quali corpus aggregate --by code --cross segment',
+    report_tokens: ['11/40', '27.5%'],
+  });
+  fs.writeFileSync(path.join(runDir, 'metrics-ledger.json'), JSON.stringify(extraAux, null, 2));
+  const chkNoToken = await runCli(['check', runDir, '--no-register-handoff']);
+  const noTokenOut = JSON.parse(chkNoToken.stdout);
+  assert.equal(
+    noTokenOut.errors.some((e) => e.code === 'missing_metric_token' && e.message.includes('aux-unrendered-backup')),
+    false,
+    `unbound auxiliary metric must NEVER trigger missing_metric_token, got ${JSON.stringify(noTokenOut.errors)}`,
+  );
+});
+
+test('Slice 8 (Q-03): bound metrics (metric_refs, method visual diagrams, summary slots) strictly fail when omitted or drifted, and reverse unregistered-number scan stays 100% strict', async (t) => {
+  // 1. collectBoundMetricIds captures metric_refs, diagram bindings, and executive summary metric slots
+  const boundSet = collectBoundMetricIds({
+    metric_refs: ['m-ref-1'],
+    executive: {
+      summary_metrics: [{ label: '核心占比', metric_id: 'm-summary-slot' }],
+      summary_metric_ids: ['m-summary-id'],
+    },
+    method_visual: {
+      frequency_metric_ids: ['m-freq-1'],
+      themes: [{ theme_id: 'T1', metric_id: 'm-theme-1' }],
+    },
+  });
+  assert.deepEqual(
+    [...boundSet].sort(),
+    ['m-freq-1', 'm-ref-1', 'm-summary-id', 'm-summary-slot', 'm-theme-1'],
+  );
+
+  // 2. metric_refs bound metric omitted from prose & diagram MUST fail missing_metric_token even after render auto-prints the ledger table
+  const dirA = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-q03-bound-omit-'));
+  t.after(() => rmDir(dirA));
+  const runA = await createMinimalRun(dirA, {
+    specPatch: (s) => {
+      s.metric_refs = ['m-notice', 'm-clear', 'm-omitted'];
+      return s;
+    },
+  });
+  const metricsA = structuredClone(runA.metricsDoc);
+  metricsA.metrics.push({
+    metric_id: 'm-omitted',
+    kind: 'ratio',
+    label: '已绑定但遗漏写入正文指标',
+    numerator: 7,
+    denominator: 20,
+    percentage: 35,
+    filter: '已绑定核验测试',
+    generation: 'manual',
+    report_tokens: ['7/20', '35%'],
+  });
+  fs.writeFileSync(path.join(runA.runDir, 'metrics-ledger.json'), JSON.stringify(metricsA, null, 2));
+  assert.equal((await runCli(['render', runA.runDir])).status, 0);
+
+  const chkA = await runCli(['check', runA.runDir, '--no-register-handoff']);
+  assert.equal(chkA.status, 1, 'bound metric_refs metric omitted from narrative/diagram MUST fail even when auto-rendered in ledger table');
+  const errsA = JSON.parse(chkA.stdout).errors;
+  assert.ok(
+    errsA.some((e) => e.code === 'missing_metric_token' && e.message.includes('report.md') && e.message.includes('m-omitted')),
+    `expected report.md missing_metric_token for m-omitted, got ${JSON.stringify(errsA)}`,
+  );
+  assert.ok(
+    errsA.some((e) => e.code === 'missing_metric_token' && e.message.includes('report.html') && e.message.includes('m-omitted')),
+    `expected report.html missing_metric_token for m-omitted, got ${JSON.stringify(errsA)}`,
+  );
+
+  // 3. Diagram-bound metric (via themes[].metric_id / frequency_metric_ids, even with metric_refs=[]) passes when rendered in diagram,
+  //    and strictly fails on missing token or unknown metric_id
+  const dirB = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-q03-diag-bound-'));
+  t.after(() => rmDir(dirB));
+  const runB = await createMinimalRun(dirB, {
+    specPatch: (s) => {
+      s.metric_refs = [];
+      // Remove 66.7% and 2/3 from executive prose; rely ONLY on method_visual diagram binding
+      s.executive.summary = '在 3 条评论中，续费触达差异显著分化体验感受。';
+      s.executive.key_conclusions = [
+        '缺少续费提醒成为负面观感焦点。',
+        '提前短信提醒显著改善流程清晰度。',
+        '产品核心质量仍获得普遍正面认可。',
+      ];
+      return s;
+    },
+  });
+  assert.equal((await runCli(['render', runB.runDir])).status, 0);
+  const chkBPass = await runCli(['check', runB.runDir, '--no-register-handoff']);
+  assert.equal(chkBPass.status, 0, `diagram-bound metrics rendered in SVG/table should pass:\n${chkBPass.stdout}\n${chkBPass.stderr}`);
+
+  // Now drift themes[0] (remove m-notice from frequency_metric_ids and write drifted 68.5% in prose instead of 66.7%)
+  const driftedSpec = structuredClone(runB.reportSpec);
+  driftedSpec.method_visual.frequency_metric_ids = ['m-clear'];
+  driftedSpec.method_visual.themes[0].count = 1;
+  driftedSpec.method_visual.themes[0].percentage = 33.3;
+  driftedSpec.executive.summary = '在 3 条评论中，缺少续费提醒疑似高达 68.5%，另有 42 条未登记反馈。';
+  fs.writeFileSync(path.join(runB.runDir, 'report-spec.json'), JSON.stringify(driftedSpec, null, 2));
+  assert.equal((await runCli(['render', runB.runDir])).status, 0);
+
+  const chkBDrift = await runCli(['check', runB.runDir, '--no-register-handoff']);
+  assert.equal(chkBDrift.status, 1, 'drifted diagram-bound metric & unregistered prose numbers MUST fail');
+  const errsBDrift = JSON.parse(chkBDrift.stdout).errors;
+  assert.ok(
+    errsBDrift.some((e) => e.code === 'missing_metric_token' && e.message.includes('m-notice')),
+    `expected missing_metric_token for diagram-bound m-notice, got ${JSON.stringify(errsBDrift)}`,
+  );
+  assert.ok(
+    errsBDrift.some((e) => e.code === 'unregistered_report_number' && e.message.includes('68.5%') && e.message.includes('42')),
+    `expected unregistered_report_number for drifted 68.5% and bare 42, got ${JSON.stringify(errsBDrift)}`,
+  );
+
+  // Unknown diagram-bound metric_id MUST fail unknown_metric_ref
+  const ghostSpec = structuredClone(runB.reportSpec);
+  ghostSpec.method_visual.themes[0].metric_id = 'm-nonexistent';
+  fs.writeFileSync(path.join(runB.runDir, 'report-spec.json'), JSON.stringify(ghostSpec, null, 2));
+  assert.equal((await runCli(['render', runB.runDir])).status, 0);
+  const chkGhost = await runCli(['check', runB.runDir, '--no-register-handoff']);
+  assert.equal(chkGhost.status, 1);
+  assert.ok(
+    JSON.parse(chkGhost.stdout).errors.some((e) => e.code === 'unknown_metric_ref' && e.message.includes('m-nonexistent')),
+    `expected unknown_metric_ref for m-nonexistent, got ${chkGhost.stdout}`,
+  );
+
+  // Deleting metrics-ledger.json when method_visual binds metric_id (even with metric_refs=[]) MUST fail missing_metrics_ledger
+  fs.rmSync(path.join(runB.runDir, 'metrics-ledger.json'));
+  const chkNoLedger = await runCli(['check', runB.runDir, '--no-register-handoff']);
+  assert.equal(chkNoLedger.status, 1);
+  assert.ok(
+    JSON.parse(chkNoLedger.stdout).errors.some((e) => e.code === 'missing_metrics_ledger'),
+    `expected missing_metrics_ledger when diagram binds metric_id without ledger, got ${chkNoLedger.stdout}`,
+  );
+});
+
+test('Slice 8 (Q-03): calendar date stripping spares 4-digit numerator ratios (1019/1501, 1354/1501, 1950/2000, 2001/12000) while stripping valid calendar dates and catching forged 4-digit ratios', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-q03-ratio-regex-'));
+  t.after(() => rmDir(dir));
+
+  const run = await createMinimalRun(dir, {
+    metrics: [
+      {
+        metric_id: 'm-pos-ratio',
+        kind: 'ratio',
+        label: '有效讨论占比',
+        numerator: 1019,
+        denominator: 1501,
+        percentage: 67.9,
+        filter: '全量 1501 条评论',
+        generation: 'quali corpus aggregate --by code',
+        report_tokens: ['1019/1501', '67.9%'],
+      },
+      {
+        metric_id: 'm-entity-ratio',
+        kind: 'ratio',
+        label: '实体覆盖占比',
+        numerator: 1354,
+        denominator: 1501,
+        percentage: 90.2,
+        filter: '全量 1501 条评论',
+        generation: 'quali corpus aggregate --by entity_hit',
+        report_tokens: ['1354/1501', '90.2%'],
+      },
+      {
+        metric_id: 'm-yearlike-ratio',
+        kind: 'ratio',
+        label: '近两千样本高占比',
+        numerator: 1950,
+        denominator: 2000,
+        percentage: 97.5,
+        filter: '跨期复核样本',
+        generation: 'quali corpus aggregate --by verified',
+        report_tokens: ['1950/2000', '97.5%'],
+      },
+      {
+        metric_id: 'm-monthlike-denom',
+        kind: 'ratio',
+        label: '万级样本核心占比',
+        numerator: 2001,
+        denominator: 12000,
+        percentage: 16.7,
+        filter: '万级样本核验',
+        generation: 'quali corpus aggregate --by core',
+        report_tokens: ['2001/12000', '16.7%'],
+      },
+    ],
+    specPatch: (s) => {
+      s.meta.date_range = '2026-03-01 至 2026-03-05';
+      s.executive.summary = [
+        '在 2026年3月（2026-03、2026/03 至 2026/12、2026.03、2026/03/15、2026年3月15日及 2025年）采集的评论中：',
+        '有效讨论占 1019/1501 条（67.9%），实体覆盖占 1354/1501 条（90.2%），',
+        '跨期复核占 1950/2000 条（97.5%），万级核验占 2001/12000 条（16.7%，亦写作 2,001/12,000）。',
+      ].join('');
+      s.executive.key_conclusions = [
+        '有效讨论占 1019/1501（67.9%），2026-03-01 至 2026-03-05 保持稳定。',
+        '实体覆盖占 1354/1501（90.2%），2026/01-2026/12 趋势一致。',
+      ];
+      s.method_visual.themes = [
+        {
+          theme_id: 'T1',
+          name: '有效讨论核心主题',
+          definition: '集中反映真实使用反馈。',
+          count: 1019,
+          denominator: 1501,
+          percentage: 67.9,
+          metric_id: 'm-pos-ratio',
+          tension: '正向体验与触达摩擦并存。',
+          counter_note: '已有提前收到短信提醒的正面反例。',
+          evidence_ids: ['ev-1', 'ev-2'],
+          claim_ids: ['C01'],
+        },
+        {
+          theme_id: 'T2',
+          name: '实体覆盖边界',
+          definition: '明确提及品牌或产品实体。',
+          count: 1354,
+          denominator: 1501,
+          percentage: 90.2,
+          metric_id: 'm-entity-ratio',
+          tension: '泛化讨论仍占少数。',
+          counter_note: '部分泛化短评未指名实体。',
+          evidence_ids: ['ev-3'],
+        },
+      ];
+      s.method_visual.frequency_metric_ids = ['m-pos-ratio', 'm-entity-ratio'];
+      s.metric_refs = ['m-pos-ratio', 'm-entity-ratio', 'm-yearlike-ratio', 'm-monthlike-denom'];
+      return s;
+    },
+  });
+
+  // Positive case: valid 4-digit ratios + valid calendar dates MUST pass with zero unregistered_report_number
+  assert.equal((await runCli(['render', run.runDir])).status, 0);
+  const chkOk = await runCli(['check', run.runDir, '--no-register-handoff']);
+  assert.equal(chkOk.status, 0, `4-digit ratios (1019/1501, 1354/1501, 1950/2000, 2001/12000) + valid dates must pass cleanly:\n${chkOk.stdout}\n${chkOk.stderr}`);
+
+  // Negative case 1: forged unregistered 4-digit ratios & year-like decimal MUST NOT be swallowed as dates!
+  const forgedSpec = structuredClone(run.reportSpec);
+  forgedSpec.executive.summary += ' 另编造未登记比例 9999/1501、2024/12000 与未登记单价 1999.5 元。';
+  fs.writeFileSync(path.join(run.runDir, 'report-spec.json'), JSON.stringify(forgedSpec, null, 2));
+  assert.equal((await runCli(['render', run.runDir])).status, 0);
+  const chkForged = await runCli(['check', run.runDir, '--no-register-handoff']);
+  assert.equal(chkForged.status, 1, 'forged unregistered 4-digit ratios & 1999.5 MUST fail unregistered_report_number');
+  const forgedErr = JSON.parse(chkForged.stdout).errors.find((e) => e.code === 'unregistered_report_number');
+  for (const rogue of ['9999/1501', '2024/12000', '1999.5']) {
+    assert.ok(
+      forgedErr && forgedErr.message.includes(rogue),
+      `expected forged token "${rogue}" caught as unregistered_report_number (not eaten by date regex), got ${chkForged.stdout}`,
+    );
+  }
+
+  // Negative case 2: validateMetrics scalar parser MUST NOT eat 1019/1501 into "01" matching value=1
+  const badScalarRatio = validateMetrics({
+    schema_version: '2.0',
+    metrics: [{
+      metric_id: 'm-scalar-ratio-bug',
+      kind: 'scalar',
+      label: '测试标量误写四位分数',
+      value: 1,
+      unit: '条',
+      denominator_note: '测试',
+      filter: 'all',
+      generation: 'calc',
+      report_tokens: ['1019/1501'],
+    }],
+  });
+  assert.ok(
+    badScalarRatio.errors.some((e) => e.code === 'metric_scalar_mismatch'),
+    `scalar token "1019/1501" with value=1 MUST fail metric_scalar_mismatch (not get eaten to "01"), got ${JSON.stringify(badScalarRatio.errors)}`,
+  );
+
+  // Dogfood regression: Chinese clause comma `，` between adjacent metrics (`87/306，28.4%`) must NEVER glue numbers,
+  // and integer percentage token `34%` matches exact `34.0%` (and vice versa) while preserving whole-number boundaries.
+  assert.equal(containsMetricToken('高频款（ModelA 87/306，28.4%；ModelB 37/306，12.1%）', '87/306'), true);
+  assert.equal(containsMetricToken('高频款（ModelA 87/306，28.4%；ModelB 37/306，12.1%）', '28.4%'), true);
+  assert.equal(containsMetricToken('总计 1,501 条记录，占比 34.0%（511/1501）', '1501'), true);
+  assert.equal(containsMetricToken('总计 1,501 条记录，占比 34.0%（511/1501）', '34%'), true);
+  assert.equal(containsMetricToken('总计 1,501 条记录，占比 34%（511/1501）', '34.0%'), true);
+  assert.equal(containsMetricToken('占比 134.0% 与 34.5% 与 12.6%', '34%'), false);
+  assert.equal(containsMetricToken('占比 134.0% 与 34.5% 与 12.6%', '2.6%'), false);
+});
+
 
 
 

@@ -20,6 +20,12 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { cliFail, isBlank, parseStrictArgs, strFlag } from './cli-args.mjs';
 import { invokeFactCheck, resolveFactCheckCli } from './fact-check-client.mjs';
+import {
+  buildRepairedAuditArtifacts,
+  formatRepairedAuditMethod,
+  REPAIR_ANCHOR_KINDS,
+  resolveRepairedFromSpec,
+} from './repaired-lineage.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const READ_EXCEL_PY = path.join(HERE, 'read_excel.py');
@@ -36,6 +42,16 @@ export const INGEST_HELP = `用法：
 将 CSV / TSV / JSON / JSONL / Excel(.xlsx/.xls) 原始语料按逻辑记录规范化为
 normalized-corpus.jsonl（稳定 record_id 与文件级 source_id 分离），并经
 planners-fact-check 批量写入与盖章 source-index.json（source-index/3.0.0）。
+
+脏数据修复溯源（可选 repaired_from）：
+  单条数据集配置可声明：
+    "repaired_from": { "path": "<未改动脏原件>", "script": "<修复脚本>", "log": "<repair-log.md>", "summary": "<转换摘要>" }
+  - dataset.path 指向确定性脚本产出的修复工作文件，用于实际解析入库；
+  - source-index.json 的 origin 锁定未改动原件（provenance="source" + 原件 SHA-256，绝不标为 excluded/unread，不新增第四级 provenance）；
+  - audit_layer 记录修复工作文件/修复脚本/repair-log.md 的相对路径、SHA-256 与转换摘要。
+
+分析底表主键继承：
+  导入已带稳定 record_id 的上游 analysis-dataset.jsonl（或设置 preserve_record_id: true）时原样保留既有 record_id，不重新生成。
 
 选项：
   --provenance <source|unverified_summary>  缺省来源等级（数据集未逐条声明时生效；绝不静默默认 source）
@@ -54,8 +70,16 @@ function isSkippedCoverage(status) {
   return status === 'unread' || status === 'excluded';
 }
 
+function safeRealpath(p) {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return p;
+  }
+}
+
 function toPosixRelative(fromDir, toAbs) {
-  const rel = path.relative(fromDir, toAbs).split(path.sep).join('/');
+  const rel = path.relative(safeRealpath(fromDir), safeRealpath(toAbs)).split(path.sep).join('/');
   return rel || '.';
 }
 
@@ -406,6 +430,7 @@ export async function runIngestCommand(argv) {
   const seenSourceIds = new Set();
   const datasetSummaries = [];
   const batchEntries = [];
+  const repairedBySourceId = new Map();
   const matchedBlindSpotIndices = new Set();
 
   // 先在内存中校验所有数据集的契约与盲区，再写任何输出文件，防止脏状态落盘。
@@ -444,8 +469,21 @@ export async function runIngestCommand(argv) {
     }
 
     const absPath = path.resolve(configDir, dataset.path);
-    const originPath = toPosixRelative(cwd, absPath);
-    const declaredHit = findDeclaredBlindSpot(declaredBlindSpots, { sourceId, originPath, absPath, configDir, cwd });
+    const repairedInfo = resolveRepairedFromSpec(dataset, {
+      sourceId,
+      configDir,
+      absWorkingPath: absPath,
+      coverageStatus,
+      rawProvenance,
+    });
+    if (repairedInfo) {
+      repairedBySourceId.set(sourceId, repairedInfo);
+    }
+
+    const originAbsPath = repairedInfo ? repairedInfo.rawPath : absPath;
+    const originPath = toPosixRelative(cwd, originAbsPath);
+    const workingOriginRel = toPosixRelative(cwd, absPath);
+    const declaredHit = findDeclaredBlindSpot(declaredBlindSpots, { sourceId, originPath, absPath: originAbsPath, configDir, cwd });
     if (declaredHit) {
       matchedBlindSpotIndices.add(declaredBlindSpots.indexOf(declaredHit));
     }
@@ -612,9 +650,25 @@ export async function runIngestCommand(argv) {
         recordIdSuffix = `json-${item.locator.join('-') || index}`;
       }
 
-      const recordId = `${sourceId}__${recordIdSuffix}`;
+      const explicitRecordIdField = typeof dataset.record_id_field === 'string' && dataset.record_id_field.trim()
+        ? dataset.record_id_field.trim()
+        : null;
+      const shouldPreserveRecordId = dataset.preserve_record_id === true
+        || Boolean(explicitRecordIdField)
+        || ((format === 'jsonl' || format === 'ndjson') && locatorParts.length === 0 && dataset.preserve_record_id !== false);
+      const inheritedRecordId = shouldPreserveRecordId
+        ? cleanOptionalStr(getByPath(merged, explicitRecordIdField ?? 'record_id'))
+        : null;
+      const inheritedLocator = shouldPreserveRecordId && locatorParts.length === 0
+        ? cleanOptionalStr(merged.locator)
+        : null;
+      if (inheritedLocator) {
+        locator = inheritedLocator;
+      }
+
+      const recordId = inheritedRecordId ?? `${sourceId}__${recordIdSuffix}`;
       if (seenRecordIds.has(recordId)) {
-        cliFail(`发现重复 record_id：${recordId}（请检查数据集 ${sourceId} 的 locator_fields 是否唯一）`, 1);
+        cliFail(`发现重复 record_id：${recordId}（请检查数据集 ${sourceId} 的 locator_fields 或上游 record_id 是否唯一）`, 1);
       }
       seenRecordIds.add(recordId);
 
@@ -675,6 +729,23 @@ export async function runIngestCommand(argv) {
     };
     const isWorkbook = format === 'xlsx' || format === 'xls' || format === 'xlsm' || format === 'excel';
 
+    const effectiveAuditMethod = repairedInfo
+      ? formatRepairedAuditMethod(auditMethod, repairedInfo.summary)
+      : auditMethod;
+    const anchors = [
+      { kind: 'corpus-lines', value: lineRange, note: '本数据集在 normalized-corpus.jsonl 中的逻辑记录行区间' },
+      repairedInfo
+        ? { kind: 'file', value: originPath, note: '未改动原始输入文件（repaired_from.path）' }
+        : { kind: 'file', value: originPath },
+      ...(repairedInfo
+        ? [
+            { kind: REPAIR_ANCHOR_KINDS.WORKING_FILE, value: workingOriginRel, note: repairedInfo.summary },
+            { kind: REPAIR_ANCHOR_KINDS.SCRIPT, value: toPosixRelative(cwd, repairedInfo.scriptPath) },
+            { kind: REPAIR_ANCHOR_KINDS.LOG, value: toPosixRelative(cwd, repairedInfo.logPath) },
+          ]
+        : []),
+    ];
+
     batchEntries.push({
       source_id: sourceId,
       path: originPath,
@@ -686,7 +757,8 @@ export async function runIngestCommand(argv) {
       ...(dataset.acquisition ? { acquisition: dataset.acquisition } : {}),
       mode: 'normalized_corpus',
       audit_path: 'normalized-corpus.jsonl',
-      audit_method: auditMethod,
+      audit_method: effectiveAuditMethod,
+      ...(repairedInfo ? { snapshot_sha256: repairedInfo.workingSha256 } : {}),
       coverage: coverageStatus,
       ...(readScope ? { read_scope: readScope } : {}),
       ...(gapScope ? { gap_scope: gapScope } : {}),
@@ -694,10 +766,7 @@ export async function runIngestCommand(argv) {
       ...(impact ? { impact } : {}),
       counts,
       ...(dataset.analysis_unit ? { analysis_unit: dataset.analysis_unit } : {}),
-      anchors: [
-        { kind: 'corpus-lines', value: lineRange, note: '本数据集在 normalized-corpus.jsonl 中的逻辑记录行区间' },
-        { kind: 'file', value: originPath },
-      ],
+      anchors,
       conflicts: [],
       notes: dataset.notes ?? '',
     });
@@ -714,7 +783,41 @@ export async function runIngestCommand(argv) {
       ...(physicalLines !== null ? { physical_lines: physicalLines } : {}),
       ...(sheetCount !== null ? { sheets: sheetCount } : {}),
       line_range: lineRange,
+      ...(repairedInfo
+        ? {
+            repaired_from: {
+              raw_path: repairedInfo.rawPath,
+              raw_sha256: repairedInfo.rawSha256,
+              repaired_path: repairedInfo.workingPath,
+              repaired_sha256: repairedInfo.workingSha256,
+              script: repairedInfo.scriptPath,
+              script_sha256: repairedInfo.scriptSha256,
+              log: repairedInfo.logPath,
+              log_sha256: repairedInfo.logSha256,
+              summary: repairedInfo.summary,
+            },
+          }
+        : {}),
     });
+  }
+
+  // 禁止在同一批配置中把已通过 repaired_from 锁定的未改动脏原件另行标为 excluded / unread
+  if (repairedBySourceId.size > 0) {
+    const rawPathToSourceId = new Map();
+    for (const [sid, rep] of repairedBySourceId.entries()) {
+      rawPathToSourceId.set(safeRealpath(rep.rawPath), sid);
+    }
+    for (const ds of datasetSummaries) {
+      if (!ds.skipped_disk_read) continue;
+      const realSkipPath = safeRealpath(ds.path);
+      const matchedId = rawPathToSourceId.get(realSkipPath);
+      if (matchedId) {
+        cliFail(
+          `数据集 ${ds.source_id} 将修复溯源来源 ${matchedId} 的未改动脏原件 (${ds.path}) 错误标为 ${ds.coverage_status}；脏原件已由 ${matchedId}.origin 以 provenance="source" 锁定，严禁另行标为 excluded/unread`,
+          1,
+        );
+      }
+    }
   }
 
   // 校验额外未匹配到单个数据集的全局 blind_spots
@@ -752,11 +855,23 @@ export async function runIngestCommand(argv) {
 
   await runFactCheckLedger(factCheckCli, ['init', indexPath, '--source-root', relSourceRoot]);
 
+  const needsPostBatchStamp = extraGlobalBlindSpots.length > 0 || repairedBySourceId.size > 0;
   const registerArgs = ['register-batch', indexPath];
-  if (extraGlobalBlindSpots.length === 0) registerArgs.push('--stamp');
+  if (!needsPostBatchStamp) registerArgs.push('--stamp');
   if (strictFiles) registerArgs.push('--strict-files');
 
   await runFactCheckLedger(factCheckCli, registerArgs, { input: JSON.stringify(batchEntries) });
+
+  if (repairedBySourceId.size > 0) {
+    const idxDoc = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
+    for (const src of idxDoc.sources ?? []) {
+      const rep = repairedBySourceId.get(src?.source_id);
+      if (!rep || !src?.audit_layer) continue;
+      src.audit_layer.analysis_artifacts = buildRepairedAuditArtifacts(rep, outputDir);
+    }
+    idxDoc.index_sha256 = null;
+    fs.writeFileSync(indexPath, `${JSON.stringify(idxDoc, null, 2)}\n`, 'utf8');
+  }
 
   if (extraGlobalBlindSpots.length > 0) {
     for (const spot of extraGlobalBlindSpots) {
@@ -769,6 +884,9 @@ export async function runIngestCommand(argv) {
       ];
       await runFactCheckLedger(factCheckCli, bsArgs);
     }
+  }
+
+  if (needsPostBatchStamp) {
     const stampArgs = ['stamp', indexPath];
     if (strictFiles) stampArgs.push('--strict-files');
     await runFactCheckLedger(factCheckCli, stampArgs);

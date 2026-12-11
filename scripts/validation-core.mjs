@@ -682,10 +682,28 @@ export function validateEvidenceAndClaims(evidence, ledger, { corpusById = null,
   };
 }
 
+const CALENDAR_DATE_RE = new RegExp(
+  [
+    // Full 3-part calendar dates with consistent separator: YYYY-M-D, YYYY/M/D, YYYY.M.D
+    '(?<!\\d)(?<!\\d,)(?:19|20)\\d{2}([-/.])(?:0?[1-9]|1[0-2])\\1(?:0?[1-9]|[12]\\d|3[01])(?![\\d/%％]|,\\d|\\.\\d)',
+    // Chinese calendar dates: YYYY年, YYYY年M月, YYYY年M月D日/号
+    '(?<!\\d)(?<!\\d,)(?:19|20)\\d{2}\\s*年(?:\\s*(?:0?[1-9]|1[0-2])\\s*月(?:\\s*(?:0?[1-9]|[12]\\d|3[01])\\s*[日号])?)?',
+    // 2-part hyphenated year-month: YYYY-01..YYYY-12 (allows range hyphen to another 19xx/20xx year)
+    '(?<!\\d)(?<!\\d,)(?:19|20)\\d{2}-(?:0[1-9]|1[0-2])(?![\\d/%％]|-(?!\\s*(?:19|20)\\d{2})|,\\d|\\.\\d)',
+    // 2-part slash year-month: YYYY/01..YYYY/12 (strictly 2-digit month; never eats 4-digit ratios like 1019/1501 or 2001/12000)
+    '(?<!\\d)(?<!\\d,)(?:19|20)\\d{2}\\/(?:0[1-9]|1[0-2])(?![\\d/%％]|,\\d|\\.\\d)',
+    // 2-part dotted year-month: YYYY.01..YYYY.12 (strictly 2-digit month; never eats decimals like 1999.5 or 1999.05 元)
+    '(?<!\\d)(?<!\\d,)(?:19|20)\\d{2}\\.(?:0[1-9]|1[0-2])(?![\\d/%％.]|,\\d|\\s*(?:元|万|亿|倍|[%％]))',
+  ].join('|'),
+  'g',
+);
+
+export function stripCalendarDates(text) {
+  return String(text ?? '').replace(CALENDAR_DATE_RE, ' ');
+}
+
 function parseScalarNumberTokens(token) {
-  const scrubbed = String(token ?? '')
-    .replace(/\d{4}[-/.年]\d{1,2}(?:[-/.月]\d{1,2}日?)?/g, ' ')
-    .replace(/[,，]/g, '');
+  const scrubbed = stripCalendarDates(token).replace(/[,，]/g, '');
   const values = [];
   for (const m of scrubbed.matchAll(/(?<![A-Za-z_\d.])([+-]?\d+(?:\.\d+)?)(亿|万|千|(?:w|k)(?![A-Za-z]))?(?![\d.])/gi)) {
     // Only keep leading +/- if not immediately attached to a preceding digit/range separator
@@ -789,7 +807,7 @@ export function validateMetrics(value) {
                 });
               }
             }
-            const scrubbedTok = String(tok).replace(/[,，]/g, '').replace(/\d{4}\/\d{1,2}\/\d{1,2}/g, ' ');
+            const scrubbedTok = stripCalendarDates(tok).replace(/[,，]/g, '');
             for (const fracMatch of scrubbedTok.matchAll(/(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)/g)) {
               const fn = Number.parseFloat(fracMatch[1]);
               const fd = Number.parseFloat(fracMatch[2]);

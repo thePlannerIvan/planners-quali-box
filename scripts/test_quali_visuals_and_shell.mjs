@@ -248,7 +248,7 @@ function makeBaseRun(baseDir, slug, { dirName = slug, methodVisual, metrics = nu
 // 1. Report shell editorial monograph & cross-media taste invariants
 // ---------------------------------------------------------------------------
 
-test('Swiss Editorial report shell eliminates legacy taste violations, web storage, and retires raw assets/methods/*.html', () => {
+test('Swiss Paper-White report shell retires #111 dark hero & dark drawer, adds sticky left TOC rail, eliminates web storage, and retires raw assets/methods/*.html', () => {
   const shell = fs.readFileSync(SHELL_PATH, 'utf8');
 
   // Must remove all border-left decorative accent strips
@@ -259,11 +259,23 @@ test('Swiss Editorial report shell eliminates legacy taste violations, web stora
   assert.doesNotMatch(shell, /box-shadow\s*:\s*0\s+(?:8|10|12|16|20|24)px/i, 'report-shell.html must NOT contain heavy drop shadows');
   // Must completely eliminate browser web storage
   assert.doesNotMatch(shell, new RegExp(`local${'Storage'}|session${'Storage'}`), 'report-shell.html must NOT use browser web storage');
-  // Must carry unified Swiss Editorial palette & artifact-version placeholder & method attribute
+  // Must retire #111 / #111111 giant black hero slab and dark slide-out drawer
+  assert.doesNotMatch(shell, /#111111\b|#111\b/i, 'report-shell.html must retire #111/#111111 in favor of warm ink #1A1A18');
+  assert.doesNotMatch(shell, /\.decision-brief\{[^}]*background\s*:\s*(?:var\(--ink\)|#1)/i, '.decision-brief hero must NOT be a dark ink slab');
+  assert.doesNotMatch(shell, /\.report-nav\{[^}]*background\s*:\s*(?:var\(--ink\)|#1)/i, '.report-nav TOC rail must NOT be a dark drawer');
+  assert.doesNotMatch(shell, /translateX\(-105%\)/, 'heavy slide-out dark drawer transform must be retired');
+  // Must carry confirmed Swiss paper-white Mode 1 palette, sticky TOC rail (>=1120px), scroll-spy, artifact-version & method attribute
   assert.match(shell, /#FAFAF8/i, 'report-shell.html must use Swiss paper #FAFAF8');
-  assert.match(shell, /#FFFFFF/i, 'report-shell.html must use crisp white surface #FFFFFF');
-  assert.match(shell, /#111111/i, 'report-shell.html must use crisp ink #111111');
-  assert.match(shell, /#B8321A/i, 'report-shell.html must use print deep vermilion accent #B8321A');
+  assert.match(shell, /#FFFFFF/i, 'report-shell.html must use crisp white plate #FFFFFF');
+  assert.match(shell, /#1A1A18/i, 'report-shell.html must use warm primary ink #1A1A18');
+  assert.match(shell, /#AE3A28/i, 'report-shell.html must use low-chroma deep vermilion accent #AE3A28');
+  assert.match(shell, /min-width:\s*1120px/i, 'report-shell.html must define >=1120px desktop sticky TOC breakpoint');
+  assert.match(shell, /min-width:\s*1500px/i, 'report-shell.html fixed watermark breakpoint must be >=1500px for >=228px right gutter clearance');
+  assert.doesNotMatch(shell, /min-width:\s*1420px/i, 'report-shell.html must not keep tight 1420px fixed watermark breakpoint');
+  assert.match(shell, /<ol id="navList">\{\{TOC_ITEMS\}\}<\/ol>/, 'report-shell.html must carry server-rendered {{TOC_ITEMS}} inside <ol id="navList">');
+  assert.match(shell, /position:\s*sticky/i, 'report-shell.html must use sticky left TOC rail on desktop');
+  assert.match(shell, /scroll-target-group:\s*auto/i, 'report-shell.html should adopt progressive scroll-target-group scrollspy');
+  assert.match(shell, /aria-current/, 'report-shell.html scrollspy must mirror active section with aria-current');
   assert.match(shell, /data-method="\{\{METHOD_SLUG\}\}"/, 'report-shell.html body must bind data-method="{{METHOD_SLUG}}"');
   assert.match(shell, /<meta name="artifact-version" content="\{\{ARTIFACT_VERSION\}\}">/, 'report-shell.html must declare <meta name="artifact-version">');
   // Appendix <details> should be collapsed by default so machine locators never spill into reading flow
@@ -291,7 +303,7 @@ function buildAllNineMethodCases() {
       expectedDiagrams: ['ogilvy-depth-ladder', 'ogilvy-tension-bridge'],
       extraCheck: (html) => {
         assert.match(html, /证据不足|诚实降级/, 'Ogilvy diagram must visually indicate L4 truncation/insufficient state');
-        assert.match(html, /#B8321A/i, 'Ogilvy must use unified Swiss deep vermilion accent #B8321A');
+        assert.match(html, /#AE3A28/i, 'Ogilvy must use unified Swiss deep vermilion accent #AE3A28');
       },
       visual: {
         headline: '从参数抱怨下潜至日常角色自洽',
@@ -395,7 +407,7 @@ function buildAllNineMethodCases() {
       extraCheck: (html) => {
         assert.doesNotMatch(html, /#f2cc22/i, 'TBWA must completely retire saturated #f2cc22 yellow');
         assert.doesNotMatch(html, /\bImpact\b/, 'TBWA must completely retire Impact font');
-        assert.match(html, /#B8321A/i, 'TBWA must use unified Swiss deep vermilion accent #B8321A');
+        assert.match(html, /#AE3A28/i, 'TBWA must use unified Swiss deep vermilion accent #AE3A28');
       },
       visual: {
         headline: '打破「专业等于沉重硬核」的品类惯例',
@@ -727,6 +739,8 @@ test('All 9 methods render distinct publication-grade SVG structural diagrams an
     assert.match(html, new RegExp(`data-method="${tc.slug}"`), `[${tc.slug}] missing data-method attribute`);
     assert.match(html, /<meta name="artifact-version" content="[a-f0-9]{32}">/, `[${tc.slug}] missing deterministic artifact-version`);
     assert.match(html, /阿祖不看 TVC · demyth\.info/, `[${tc.slug}] missing canonical watermark`);
+    const navMatch = html.match(/<ol id="navList">([\s\S]*?)<\/ol>/);
+    assert.ok(navMatch && navMatch[1].includes('href="#answer"') && navMatch[1].includes('href="#data"') && navMatch[1].includes('href="#findings"') && navMatch[1].includes('href="#sources"'), `[${tc.slug}] <ol id="navList"> must be server-rendered with static anchor items`);
     assert.doesNotMatch(html, /border-left\s*:/i, `[${tc.slug}] rendered HTML must not contain border-left`);
 
     for (const diagramId of tc.expectedDiagrams) {
@@ -796,7 +810,24 @@ test('quali.mjs visual-smoke --help exits 0 and runs real Chromium DOM + 1440x90
   assert.equal(reviewJson.status, 'PASS');
   assert.equal(reviewJson.audit.headline_visible, true);
   assert.ok(reviewJson.audit.visible_short_findings >= 3);
+  assert.equal(reviewJson.audit.hero_not_dark_slab, true);
+  assert.equal(reviewJson.audit.toc_not_dark_drawer, true);
+  assert.equal(reviewJson.audit.toc_rail_visible_desktop, true);
+  assert.equal(reviewJson.audit.toc_rail_sticky, true);
+  assert.equal(reviewJson.audit.toc_rail_non_overlapping, true);
+  assert.equal(reviewJson.audit.toc_active_indicator_valid, true);
+  assert.equal(reviewJson.audit.toc_click_updates_active, true);
+  assert.equal(reviewJson.audit.details_collapsed_default, true);
+  assert.equal(reviewJson.audit.details_expandable, true);
+  assert.deepEqual(reviewJson.audit.watermark_overlaps_desktop, []);
+  assert.deepEqual(reviewJson.audit.watermark_overlaps_desktop_1120, []);
+  assert.deepEqual(reviewJson.audit.watermark_overlaps_mobile, []);
+  assert.deepEqual(reviewJson.audit.print.watermark_overlaps, []);
+  assert.equal(reviewJson.audit.desktop_1120_toc_visible, true);
+  assert.equal(reviewJson.audit.desktop_1120_overflow, false);
   assert.equal(reviewJson.audit.horizontal_overflow, false);
+  assert.equal(reviewJson.audit.mobile_nav_closed_default, true);
+  assert.equal(reviewJson.audit.mobile_toc_toggle_works, true);
   assert.equal(reviewJson.audit.mobile_horizontal_overflow, false);
   assert.equal(reviewJson.audit.console_errors.length, 0);
   assert.equal(reviewJson.audit.border_left_violations.length, 0);
@@ -806,6 +837,69 @@ test('quali.mjs visual-smoke --help exits 0 and runs real Chromium DOM + 1440x90
     assert.deepEqual(d.clipped_texts, [], `diagram ${d.diagram} unexpectedly had clipped_texts`);
     assert.deepEqual(d.overlapping_texts, [], `diagram ${d.diagram} unexpectedly had overlapping_texts`);
   }
+});
+
+test('quali.mjs visual-smoke detects retired dark hero slab, retired dark drawer, and watermark overlap regressions', (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-vsmoke-q04-detectors-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+  const runDir = makeBaseRun(tmp, 'tbwa', {
+    methodName: 'TBWA 品类颠覆',
+    methodVisual: {
+      headline: '退场旧样式与水印压盖负例校验基准',
+      disruption_path: {
+        convention: '装备品牌一律以极限场景证明专业度',
+        fatigue: '日常使用者承受多余重量与过高心理门槛',
+        vision: '为高频日常提供隐性承托与轻装自由',
+        disruption_action: '以通勤加近郊双态系统重构表达',
+        fine_line: '打破极限叙事，守住耐用与承托底线。',
+      },
+      conventions: [
+        { title: '重装等于可靠', layer: '品类规则', maintained_by: '传统户外厂商', fatigue_signal: '用户反感日常负重', evidence_ids: ['ev-02'] },
+      ],
+    },
+  });
+  assert.equal(runCli(['render', runDir]).status, 0);
+  const baseHtml = fs.readFileSync(path.join(runDir, 'report.html'), 'utf8');
+
+  // 1. Reintroducing #111 dark hero slab MUST FAIL visual-smoke
+  const darkHeroPath = path.join(tmp, 'dark-hero.html');
+  fs.writeFileSync(
+    darkHeroPath,
+    baseHtml.replace('</style>', '.decision-brief{background:#111111!important;color:#FFFFFF!important;}</style>'),
+    'utf8',
+  );
+  const darkHeroRes = runCli(['visual-smoke', darkHeroPath, path.join(tmp, 'out-dark-hero'), '--no-pdf']);
+  assert.equal(darkHeroRes.status, 1, 'dark #111 hero slab regression must fail visual-smoke');
+  const darkHeroReview = JSON.parse(fs.readFileSync(path.join(tmp, 'out-dark-hero', 'report-review.json'), 'utf8'));
+  assert.equal(darkHeroReview.audit.hero_not_dark_slab, false);
+  assert.ok(darkHeroReview.failures.some((f) => /dark.*hero|black.*hero/i.test(f)), `expected dark hero failure: ${JSON.stringify(darkHeroReview.failures)}`);
+
+  // 2. Reintroducing dark TOC drawer MUST FAIL visual-smoke
+  const darkDrawerPath = path.join(tmp, 'dark-drawer.html');
+  fs.writeFileSync(
+    darkDrawerPath,
+    baseHtml.replace('</style>', '.report-nav{background:#111111!important;color:#FAFAF8!important;}</style>'),
+    'utf8',
+  );
+  const darkDrawerRes = runCli(['visual-smoke', darkDrawerPath, path.join(tmp, 'out-dark-drawer'), '--no-pdf']);
+  assert.equal(darkDrawerRes.status, 1, 'dark TOC drawer regression must fail visual-smoke');
+  const darkDrawerReview = JSON.parse(fs.readFileSync(path.join(tmp, 'out-dark-drawer', 'report-review.json'), 'utf8'));
+  assert.equal(darkDrawerReview.audit.toc_not_dark_drawer, false);
+  assert.ok(darkDrawerReview.failures.some((f) => /dark.*drawer|dark.*toc/i.test(f)), `expected dark drawer failure: ${JSON.stringify(darkDrawerReview.failures)}`);
+
+  // 3. Watermark intersecting hero/body text MUST FAIL visual-smoke
+  const wmOverlapPath = path.join(tmp, 'wm-overlap.html');
+  fs.writeFileSync(
+    wmOverlapPath,
+    baseHtml.replace('</style>', '.watermark{position:fixed!important;left:520px!important;top:240px!important;right:auto!important;bottom:auto!important;}</style>'),
+    'utf8',
+  );
+  const wmOverlapRes = runCli(['visual-smoke', wmOverlapPath, path.join(tmp, 'out-wm-overlap'), '--no-pdf']);
+  assert.equal(wmOverlapRes.status, 1, 'overlapping watermark regression must fail visual-smoke');
+  const wmOverlapReview = JSON.parse(fs.readFileSync(path.join(tmp, 'out-wm-overlap', 'report-review.json'), 'utf8'));
+  assert.ok(wmOverlapReview.audit.watermark_overlaps_desktop.length > 0, 'expected watermark_overlaps_desktop to be non-empty');
+  assert.ok(wmOverlapReview.failures.some((f) => /watermark.*overlap/i.test(f)), `expected watermark overlap failure: ${JSON.stringify(wmOverlapReview.failures)}`);
 });
 
 test('quali.mjs visual-smoke detects SVG clipped_texts, overlapping_texts, and duplicate_svg_ids', (t) => {
@@ -932,8 +1026,16 @@ test('All 9 primary methods + 4 previously untested branches pass headless Chrom
   for (const res of batchResults) {
     assert.equal(res.status, 'PASS', `[${res.id}] visual-smoke failed:\n${res.failures.join('\n')}`);
     assert.deepEqual(res.failures, [], `[${res.id}] unexpected failures`);
+    assert.equal(res.audit.hero_not_dark_slab, true, `[${res.id}] hero must not be dark slab`);
+    assert.equal(res.audit.toc_not_dark_drawer, true, `[${res.id}] TOC must not be dark drawer`);
+    assert.equal(res.audit.toc_rail_visible_desktop, true, `[${res.id}] sticky TOC rail must be visible on desktop`);
+    assert.equal(res.audit.toc_rail_non_overlapping, true, `[${res.id}] TOC rail must not overlap main column`);
+    assert.deepEqual(res.audit.watermark_overlaps_desktop, [], `[${res.id}] desktop watermark overlaps`);
+    assert.deepEqual(res.audit.watermark_overlaps_desktop_1120, [], `[${res.id}] 1120px watermark overlaps`);
+    assert.deepEqual(res.audit.watermark_overlaps_mobile, [], `[${res.id}] mobile watermark overlaps`);
+    assert.deepEqual(res.audit.print.watermark_overlaps, [], `[${res.id}] print watermark overlaps`);
     assert.equal(res.audit.horizontal_overflow, false, `[${res.id}] desktop overflow`);
-    assert.equal(res.audit.desktop_collapsed_overflow, false, `[${res.id}] desktop collapsed overflow`);
+    assert.equal(res.audit.desktop_1120_overflow, false, `[${res.id}] 1120px desktop overflow`);
     assert.equal(res.audit.mobile_horizontal_overflow, false, `[${res.id}] mobile overflow`);
     assert.deepEqual(res.audit.console_errors, [], `[${res.id}] console errors`);
     assert.deepEqual(res.audit.page_errors, [], `[${res.id}] page errors`);
@@ -950,7 +1052,7 @@ test('All 9 primary methods + 4 previously untested branches pass headless Chrom
 // 4. Ticket #09 Vertical Slice 1: Horizontal bar chart true-max & Swiss tokens
 // ---------------------------------------------------------------------------
 
-test('Slice 1 (SVG bar chart): highlights true maximum value(s) in #B8321A rather than index 0, with zero-radius Swiss bars and Chinese header', () => {
+test('Slice 1 (SVG bar chart): highlights true maximum value(s) in #AE3A28 rather than index 0, with zero-radius Swiss bars and Chinese header', () => {
   const svg = renderHorizontalBarChartSvg({
     metrics: [
       { metric_id: 'm1', kind: 'ratio', label: '次要议题', numerator: 2, denominator: 10, report_tokens: ['20%', '2/10'] },
@@ -972,19 +1074,19 @@ test('Slice 1 (SVG bar chart): highlights true maximum value(s) in #B8321A rathe
   assert.equal(barMatches.length, 3, `expected 3 data bars, got ${barMatches.length}`);
 
   const fills = barMatches.map((attrs) => (attrs.match(/fill="([^"]+)"/) || [])[1]);
-  assert.equal(fills[0], '#C9C9C3', `index 0 (20%) must be neutral #C9C9C3, got ${fills[0]}`);
-  assert.equal(fills[1], '#B8321A', `index 1 (70% true max) must be deep vermilion #B8321A, got ${fills[1]}`);
-  assert.equal(fills[2], '#C9C9C3', `index 2 (10%) must be neutral #C9C9C3, got ${fills[2]}`);
+  assert.equal(fills[0], '#C6C6BE', `index 0 (20%) must be neutral #C6C6BE, got ${fills[0]}`);
+  assert.equal(fills[1], '#AE3A28', `index 1 (70% true max) must be deep vermilion #AE3A28, got ${fills[1]}`);
+  assert.equal(fills[2], '#C6C6BE', `index 2 (10%) must be neutral #C6C6BE, got ${fills[2]}`);
 
   // Zero rounded corners on bars, zero English monospace ALL-CAPS header
   for (const attrs of barMatches) {
     assert.doesNotMatch(attrs, /\brx="/, 'Swiss Editorial bars must be 0px sharp (no rx attribute)');
   }
   assert.doesNotMatch(svg, /DIRECT-LABELED CODED FREQUENCY/, 'must eliminate decorative English ALL-CAPS header');
-  assert.match(svg, /#F1F1EC/i, 'row dividers must use fainter #F1F1EC hairline');
-  assert.match(svg, /#111111/i, 'baseline axis must use crisp #111111');
+  assert.match(svg, /#EFEFE9/i, 'row dividers must use faint #EFEFE9 hairline');
+  assert.match(svg, /#1A1A18/i, 'baseline axis must use crisp ink #1A1A18');
 
-  // Ties at true maximum must BOTH highlight in #B8321A
+  // Ties at true maximum must BOTH highlight in #AE3A28
   const tieSvg = renderHorizontalBarChartSvg({
     metrics: [
       { metric_id: 't1', kind: 'scalar', label: 'A项', value: 12, unit: '次', report_tokens: ['12次'] },
@@ -996,7 +1098,7 @@ test('Slice 1 (SVG bar chart): highlights true maximum value(s) in #B8321A rathe
     .map((m) => m[1])
     .filter((attrs) => Number((attrs.match(/height="([^"]+)"/) || [])[1] || 0) >= 14)
     .map((attrs) => (attrs.match(/fill="([^"]+)"/) || [])[1]);
-  assert.deepEqual(tieFills, ['#C9C9C3', '#B8321A', '#B8321A'], 'tied true maxima must both highlight in #B8321A');
+  assert.deepEqual(tieFills, ['#C6C6BE', '#AE3A28', '#AE3A28'], 'tied true maxima must both highlight in #AE3A28');
 });
 
 // ---------------------------------------------------------------------------
@@ -1150,24 +1252,26 @@ test('Slice 3 (SVG bugs): levi-strauss renders >3 hypotheses without truncation,
 // 7. Ticket #09 Vertical Slice 4: Unified Swiss Editorial Visual System Invariants
 // ---------------------------------------------------------------------------
 
-test('Slice 4 (Swiss Editorial): shell and all 9 method outputs use unified Swiss tokens, zero aged paper/Songti/9 muddy colors/rounded cages/pills/English ALL-CAPS', () => {
+test('Slice 4 (Swiss Paper-White Editorial): shell and all 9 method outputs use confirmed Mode 1 tokens, zero retired #111 dark hero/drawer, aged paper, Songti, 9 muddy colors, rounded cages, pills, or English ALL-CAPS', () => {
   const shell = fs.readFileSync(SHELL_PATH, 'utf8');
   const styleGuide = fs.readFileSync(path.join(ROOT, 'assets', 'report-style-guide.md'), 'utf8');
 
-  // Required calibrated Swiss Editorial tokens in report-shell.html
+  // Required calibrated Swiss Paper-White Mode 1 tokens in report-shell.html
   for (const tok of [
-    '#FAFAF8', '#FFFFFF', '#F6F6F2',
-    '#111111', '#4A4A45', '#686862',
-    '#F1F1EC', '#E8E8E2', '#B8321A',
-    '#FAF1EF', '#C9C9C3', '#73736D',
+    '#FAFAF8', '#FFFFFF', '#F5F5F0',
+    '#1A1A18', '#4A4A45', '#767670',
+    '#EFEFE9', '#E2E2DA', '#AE3A28',
+    '#FAF2F0', '#C6C6BE', '#73736D',
   ]) {
-    assert.match(shell, new RegExp(tok, 'i'), `report-shell.html missing calibrated Swiss token ${tok}`);
+    assert.match(shell, new RegExp(tok, 'i'), `report-shell.html missing calibrated Swiss Mode 1 token ${tok}`);
   }
 
-  // Forbidden legacy tokens, low-contrast muted ink, decorative colored top strips, fonts, rounded cages, pills, and decorative English ALL-CAPS in shell
+  // Forbidden legacy tokens, retired #111 dark hero / #B8321A, decorative colored top strips, fonts, rounded cages, pills, and decorative English ALL-CAPS in shell
   const forbiddenShellPatterns = [
+    /#111111/i,
+    /#B8321A/i,
     /#787872/i,
-    /border-top\s*:\s*[23]px\s+solid\s+(?:var\(--accent\)|#B8321A)/i,
+    /border-top\s*:\s*[23]px\s+solid\s+(?:var\(--accent\)|#AE3A28|#B8321A)/i,
     /#F5F2EB/i,
     /#FDFCF9/i,
     /#171816/i,
@@ -1180,11 +1284,22 @@ test('Slice 4 (Swiss Editorial): shell and all 9 method outputs use unified Swis
     assert.doesNotMatch(shell, rx, `report-shell.html must not contain legacy pattern ${rx}`);
   }
 
-  // Style guide must reflect Swiss Editorial tokens & zero aged yellow paper/Songti/low-contrast #787872
+  // Style guide must reflect confirmed Swiss Paper-White tokens & zero retired dark hero/drawer descriptions
   assert.match(styleGuide, /#FAFAF8/i);
-  assert.match(styleGuide, /#B8321A/i);
-  assert.match(styleGuide, /#686862/i);
-  assert.doesNotMatch(styleGuide, /#F5F2EB|#787872/i);
+  assert.match(styleGuide, /#1A1A18/i);
+  assert.match(styleGuide, /#AE3A28/i);
+  assert.match(styleGuide, /#767670/i);
+  assert.match(styleGuide, /#E2E2DA/i);
+  assert.match(styleGuide, /#EFEFE9/i);
+  assert.doesNotMatch(styleGuide, /#111111|#B8321A|#F5F2EB|#787872|纯黑顶部锚定块|左侧纯黑目录导航|Mode 1/i);
+
+  // Code hygiene: zero retired hex comments in method-renderers.mjs & up-to-date corpus-core.mjs header
+  const methodRenderersSrc = fs.readFileSync(path.join(ROOT, 'scripts', 'lib', 'method-renderers.mjs'), 'utf8');
+  assert.doesNotMatch(methodRenderersSrc, /#F6F6F2|#F1F1EC|#FAF1EF/i, 'method-renderers.mjs must not keep retired hex comments');
+  const corpusCoreHead = fs.readFileSync(path.join(ROOT, 'scripts', 'lib', 'corpus-core.mjs'), 'utf8').split('\n').slice(0, 15).join('\n');
+  assert.match(corpusCoreHead, /prepack/i, 'corpus-core.mjs header must document prepack');
+  assert.match(corpusCoreHead, /expand/i, 'corpus-core.mjs header must document expand');
+  assert.match(corpusCoreHead, /analysis-dataset\.jsonl/, 'corpus-core.mjs header must reference analysis-dataset.jsonl');
 
   // All 9 method HTML/SVG outputs must obey Swiss Editorial purity
   const evidenceById = new Map([
@@ -1383,4 +1498,272 @@ test('Slice 5 (Chromium stress): long Chinese labels across gwtb, levi-strauss (
       assert.deepEqual(d.overlapping_texts, [], `[${res.id}] diagram ${d.diagram} overlapping_texts`);
     }
   }
+});
+
+// ---------------------------------------------------------------------------
+// 9. Ticket Q-04 Progressive Disclosure & Consolidated Theme/Claim Hierarchy
+// ---------------------------------------------------------------------------
+
+test('Q-04 Progressive Disclosure: consolidates theme/claim hierarchy, caps inline verbatims at 1–2, folds extra supports/counters/metrics/themes into <details>, while report.md stays 100% expanded with SHA-256 parity', (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-q04-disclosure-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+  const runDir = path.join(tmp, 'run');
+  fs.mkdirSync(runDir, { recursive: true });
+
+  const csvRows = [
+    'id,author,role,text',
+    'r1,林一,consumer_spontaneous,"每天通勤步行两万步脚底依然稳妥不累。"',
+    'r2,周二,consumer_spontaneous,"前掌加宽设计对宽脚友好，站立一整天没有压迫感。"',
+    'r3,陈三,consumer_spontaneous,"老款网面透气轻便，已经连续回购第二双上班穿。"',
+    'r4,赵四,consumer_spontaneous,"足弓承托够扎实，走完周末近郊徒步脚后跟也不酸。"',
+    'r5,吴五,consumer_spontaneous,"休闲复古版鞋垫偏薄偏硬，连续逛街半天脚心发疼。"',
+    'r6,郑六,consumer_spontaneous,"同款换了新配色后鞋头收窄挤脚，最后只能办理退货。"',
+  ].join('\n');
+  fs.writeFileSync(path.join(runDir, 'sample.csv'), `${csvRows}\n`, 'utf8');
+
+  const cfgPath = path.join(runDir, 'corpus-config.json');
+  fs.writeFileSync(cfgPath, JSON.stringify({
+    datasets: [{
+      dataset_id: 'shoe-src',
+      path: 'sample.csv',
+      format: 'csv',
+      provenance: 'source',
+      coverage_status: 'full',
+      read_scope: '全部 6 条合成测试语料',
+      text_fields: ['text'],
+      locator_fields: ['id'],
+      actor_field: 'author',
+      evidence_role_field: 'role',
+    }],
+  }, null, 2));
+  assert.equal(runCli(['ingest', cfgPath, runDir]).status, 0);
+
+  const evidenceDoc = {
+    schema_version: '2.0',
+    entries: [
+      { evidence_id: 'ev-01', handle: 'E01', record_id: 'shoe-src__r1', source_id: 'shoe-src', dataset_id: 'shoe-src', locator: 'r1', actor_identity: '林一', identity_status: 'inferred', evidence_role: 'consumer_spontaneous', text: '每天通勤步行两万步脚底依然稳妥不累', context: '通勤体验' },
+      { evidence_id: 'ev-02', handle: 'E02', record_id: 'shoe-src__r2', source_id: 'shoe-src', dataset_id: 'shoe-src', locator: 'r2', actor_identity: '周二', identity_status: 'inferred', evidence_role: 'consumer_spontaneous', text: '前掌加宽设计对宽脚友好，站立一整天没有压迫感', context: '宽脚反馈' },
+      { evidence_id: 'ev-03', handle: 'E03', record_id: 'shoe-src__r3', source_id: 'shoe-src', dataset_id: 'shoe-src', locator: 'r3', actor_identity: '陈三', identity_status: 'inferred', evidence_role: 'consumer_spontaneous', text: '老款网面透气轻便，已经连续回购第二双上班穿', context: '复购评论' },
+      { evidence_id: 'ev-04', handle: 'E04', record_id: 'shoe-src__r4', source_id: 'shoe-src', dataset_id: 'shoe-src', locator: 'r4', actor_identity: '赵四', identity_status: 'inferred', evidence_role: 'consumer_spontaneous', text: '足弓承托够扎实，走完周末近郊徒步脚后跟也不酸', context: '徒步反馈' },
+      { evidence_id: 'ev-05', handle: 'E05', record_id: 'shoe-src__r5', source_id: 'shoe-src', dataset_id: 'shoe-src', locator: 'r5', actor_identity: '吴五', identity_status: 'inferred', evidence_role: 'counter_signal', text: '休闲复古版鞋垫偏薄偏硬，连续逛街半天脚心发疼', context: '休闲线反证' },
+      { evidence_id: 'ev-06', handle: 'E06', record_id: 'shoe-src__r6', source_id: 'shoe-src', dataset_id: 'shoe-src', locator: 'r6', actor_identity: '郑六', identity_status: 'inferred', evidence_role: 'counter_signal', text: '同款换了新配色后鞋头收窄挤脚，最后只能办理退货', context: '楦型反证' },
+    ],
+  };
+
+  const claimsDoc = {
+    schema_version: '2.0',
+    claims: [
+      {
+        claim_id: 'C01',
+        title: '稳定承托与宽前掌构成正向口碑基本盘',
+        claim: '在已读样本中，高步数通勤与宽脚适配高度集中于正向脚感表达，但休闲支线存在硬薄鞋垫与楦型收窄分化。',
+        reasoning: '四位独立发言者分别从步行承托、宽前掌空间、透气复购与足弓支撑给出正向描述。',
+        support_ids: ['ev-01', 'ev-02', 'ev-03', 'ev-04'],
+        counter_ids: ['ev-05', 'ev-06'],
+        confidence: '高',
+        confidence_reason: '四位独立发言者交叉佐证且附两条明确支线反证。',
+        boundary: '仅覆盖当前 6 条测试样本，不代表全渠道退货率。',
+        status: 'approved',
+      },
+      {
+        claim_id: 'C02',
+        title: '休闲支线鞋垫与配色楦型呈现集中摩擦',
+        claim: '在已读样本中，负向退货线索集中于休闲款鞋垫偏硬与换色收窄问题。',
+        reasoning: '两位独立发言者分别指出鞋垫支撑不足与新配色挤脚引发退货。',
+        support_ids: ['ev-05', 'ev-06'],
+        counter_ids: [],
+        counter_search_note: '已在全量 6 条样本检索「休闲」「配色」「鞋垫」等词，未见对休闲复古款鞋垫的正面反例。',
+        confidence: '中',
+        confidence_reason: '两位独立发言者指出不同支线摩擦，但未覆盖全部配色批次。',
+        boundary: '仅限样本内休闲复古款与新配色提及，不可外推至专业跑鞋线。',
+        status: 'approved',
+      },
+    ],
+  };
+
+  const metricsDoc = {
+    schema_version: '2.0',
+    metrics: [
+      {
+        metric_id: 'm-t1',
+        kind: 'ratio',
+        label: 'T1 正向脚感与宽楦承托',
+        numerator: 4,
+        denominator: 6,
+        percentage: 66.7,
+        partition_id: 'theme-main',
+        filter: '全部 6 条有效评论',
+        generation: '模型编码聚合',
+        report_tokens: ['4/6', '66.7%'],
+      },
+      {
+        metric_id: 'm-t2',
+        kind: 'ratio',
+        label: 'T2 休闲支线鞋垫与楦型摩擦',
+        numerator: 2,
+        denominator: 6,
+        percentage: 33.3,
+        partition_id: 'theme-main',
+        filter: '全部 6 条有效评论',
+        generation: '模型编码聚合',
+        report_tokens: ['2/6', '33.3%'],
+      },
+    ],
+  };
+
+  const reportSpec = {
+    schema_version: '2.0',
+    method: 'inductive-thematic',
+    meta: {
+      title: '渐进折叠与主题合并验证报告',
+      subtitle: '验证主栏精选原音、原生折叠披露与全展开 Markdown 同源一致性。',
+      method_name: '通用归纳主题分析',
+      report_type: '定性主题诊断',
+      data_scope: '6 条合成体验评论',
+      date_range: '2026-12',
+      sample_size: '6 条逻辑记录',
+      analysis_date: '2026-12-11',
+    },
+    executive: {
+      headline: '宽前掌与稳承托守住基本盘，但休闲支线鞋垫与配色楦型呈现分化。',
+      summary: '在 6 条样本中，正向脚感与宽楦承托占 4/6（66.7%），休闲支线鞋垫与楦型摩擦占 2/6（33.3%）。',
+      key_conclusions: [
+        '正向脚感与宽楦承托占 4/6（66.7%），集中于高步数通勤与宽脚场景。',
+        '休闲支线鞋垫与楦型摩擦占 2/6（33.3%），直接伴随脚心发疼与退货。',
+        '正向口碑与支线摩擦在样本中清晰分层，需按产品线分别核验。',
+      ],
+      recommendations: [
+        '在商品说明中区分稳定承托款与休闲复古款的鞋垫及楦型参数。',
+      ],
+      overall_confidence: '中',
+      decision_boundary: '仅限当前 6 条测试样本，不外推总体比例。',
+      confirmation_scope: '已确认采用通用归纳主题分析路线。',
+    },
+    data_sources: [{
+      source_id: 'shoe-src',
+      label: '合成鞋类体验评论',
+      provenance: 'source',
+      coverage: 'full',
+      record_count: 6,
+      evidence_role: 'consumer_spontaneous',
+      notes: '含正向与支线反证样本',
+    }],
+    sample_ledger: ['共纳入 6 条逻辑记录，零空文本。'],
+    field_and_role_ledger: ['全部样本保留发言者与语境字段。'],
+    method_visual: {
+      headline: '两大归纳主题揭示基本盘与支线分化',
+      diagnostic_level: 'full_thematic',
+      codebook_summary: '全部 6 条记录归并为 2 个互斥主题并关联对应主张。',
+      frequency_metric_ids: ['m-t1', 'm-t2'],
+      themes: [
+        {
+          theme_id: 'T1',
+          name: '正向脚感与宽楦承托',
+          definition: '通勤高步数、宽前掌适配与足弓承托的正向体验。',
+          count: 4,
+          denominator: 6,
+          percentage: 66.7,
+          metric_id: 'm-t1',
+          tension: '主力款高满意度与休闲支线退货并存。',
+          segment_contrast: '高步数通勤与宽脚用户偏向正向复购。',
+          counter_note: '休闲款硬鞋垫与收窄配色构成明确边界。',
+          evidence_ids: ['ev-01', 'ev-02', 'ev-03', 'ev-04'],
+          claim_ids: ['C01'],
+        },
+        {
+          theme_id: 'T2',
+          name: '休闲支线鞋垫与楦型摩擦',
+          definition: '休闲复古款鞋垫偏硬及换色收窄引发的不适与退货。',
+          count: 2,
+          denominator: 6,
+          percentage: 33.3,
+          metric_id: 'm-t2',
+          tension: '外观配色吸引力与脚感一致性之间存在落差。',
+          counter_note: '未覆盖全部批次与专业跑鞋线。',
+          evidence_ids: ['ev-05', 'ev-06'],
+          claim_ids: ['C02'],
+        },
+      ],
+    },
+    claim_refs: ['C01', 'C02'],
+    metric_refs: ['m-t1', 'm-t2'],
+    appendix: {
+      sampling: ['全量 6 条纳入编码。'],
+      parameters: ['采用单标签互斥主题编码。'],
+      limitations: ['合成样本仅用于排版与门禁校验。'],
+      next_steps: ['在真实大样本上复核各支线分布。'],
+    },
+  };
+
+  fs.writeFileSync(path.join(runDir, 'evidence-index.json'), JSON.stringify(evidenceDoc, null, 2));
+  fs.writeFileSync(path.join(runDir, 'claim-ledger.json'), JSON.stringify(claimsDoc, null, 2));
+  fs.writeFileSync(path.join(runDir, 'metrics-ledger.json'), JSON.stringify(metricsDoc, null, 2));
+  fs.writeFileSync(path.join(runDir, 'report-spec.json'), JSON.stringify(reportSpec, null, 2));
+
+  const renderRes = runCli(['render', runDir]);
+  assert.equal(renderRes.status, 0, `render failed: ${renderRes.stderr}`);
+  const checkRes = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(checkRes.status, 0, `check failed:\n${checkRes.stdout}\n${checkRes.stderr}`);
+
+  const html = fs.readFileSync(path.join(runDir, 'report.html'), 'utf8');
+  const md = fs.readFileSync(path.join(runDir, 'report.md'), 'utf8');
+
+  // 1. All <details> start collapsed by default
+  assert.doesNotMatch(html, /<details\b[^>]*\bopen\b/i, 'all <details> blocks in HTML must start collapsed');
+
+  // 2. Method section folds duplicate theme cards into <details data-fold="theme-breakdown">
+  const methodSecMatch = html.match(/<section\b[^>]*id="method-inductive"[\s\S]*?<\/section>/);
+  assert.ok(methodSecMatch, 'missing #method-inductive section');
+  const methodSec = methodSecMatch[0];
+  assert.match(methodSec, /data-diagram="inductive-frequency-bars"/, 'bar chart SVG must remain visible in #method-inductive');
+  assert.match(methodSec, /<details\b[^>]*data-fold="theme-breakdown"/, 'inductive theme breakdown cards must fold inside <details data-fold="theme-breakdown">');
+  const methodOutsideDetails = methodSec.replace(/<details\b[\s\S]*?<\/details>/g, '');
+  assert.doesNotMatch(methodOutsideDetails, /<article\s+class="finding"/, 'must NOT duplicate top-level theme finding cards outside <details>');
+
+  // 3. Findings section merges theme anchor badge into C01, caps inline quotes at 2, and folds extra supports + counters
+  const c01Match = html.match(/<article\b[^>]*data-claim-id="C01"[\s\S]*?<\/article>/);
+  assert.ok(c01Match, 'missing C01 finding card');
+  const c01Html = c01Match[0];
+  assert.match(c01Html, /T1/, 'C01 card should surface its merged theme anchor T1');
+  const c01InlineMatch = c01Html.match(/<ul\s+class="evidence evidence--inline">([\s\S]*?)<\/ul>/);
+  assert.ok(c01InlineMatch, 'C01 must render curated inline verbatims in ul.evidence--inline');
+  const c01InlineItems = [...c01InlineMatch[1].matchAll(/<li\b/g)];
+  assert.equal(c01InlineItems.length, 2, `C01 must show exactly 2 curated inline verbatims, got ${c01InlineItems.length}`);
+  assert.ok(c01InlineMatch[1].includes('[E01]') && c01InlineMatch[1].includes('[E02]'), 'C01 inline list must contain E01 and E02');
+  assert.equal(c01InlineMatch[1].includes('[E03]'), false, 'E03 must be folded out of inline list');
+
+  const c01ExtraMatch = c01Html.match(/<details\b[^>]*data-fold="extra-supports"[\s\S]*?<\/details>/);
+  assert.ok(c01ExtraMatch, 'C01 with 4 supports must fold remaining supports into <details data-fold="extra-supports">');
+  assert.ok(c01ExtraMatch[0].includes('[E03]') && c01ExtraMatch[0].includes('[E04]'), 'extra-supports fold must hold E03 and E04');
+
+  const c01CounterMatch = c01Html.match(/<details\b[^>]*data-fold="counter-evidence"[\s\S]*?<\/details>/);
+  assert.ok(c01CounterMatch, 'C01 counter-evidence must fold into <details data-fold="counter-evidence">');
+  assert.ok(c01CounterMatch[0].includes('[E05]') && c01CounterMatch[0].includes('[E06]'), 'counter-evidence fold must hold E05 and E06');
+
+  // C02 with 2 supports & counter_search_note: 2 inline, no extra-supports fold, counter search note folded
+  const c02Match = html.match(/<article\b[^>]*data-claim-id="C02"[\s\S]*?<\/article>/);
+  assert.ok(c02Match, 'missing C02 finding card');
+  const c02Html = c02Match[0];
+  assert.doesNotMatch(c02Html, /data-fold="extra-supports"/, 'C02 with <=2 supports must not emit empty extra-supports fold');
+  const c02CounterMatch = c02Html.match(/<details\b[^>]*data-fold="counter-evidence"[\s\S]*?<\/details>/);
+  assert.ok(c02CounterMatch, 'C02 counter_search_note must fold into <details data-fold="counter-evidence">');
+  assert.ok(c02CounterMatch[0].includes('未见对休闲复古款鞋垫的正面反例'));
+
+  // 4. Metrics table folded inside <details data-fold="metrics-ledger">
+  const metricsSecMatch = html.match(/<section\b[^>]*id="metrics"[\s\S]*?<\/section>/);
+  assert.ok(metricsSecMatch, 'missing #metrics section');
+  assert.match(metricsSecMatch[0], /<details\b[^>]*data-fold="metrics-ledger"[\s\S]*?<table[\s\S]*?<\/details>/, 'metrics ledger table must be folded in <details data-fold="metrics-ledger">');
+
+  // 5. Markdown report.md remains 100% expanded with zero <details> tags
+  assert.doesNotMatch(md, /<details/i, 'report.md must NOT contain HTML <details> folding');
+  for (const token of ['[E01]', '[E02]', '[E03]', '[E04]', '[E05]', '[E06]', '未见对休闲复古款鞋垫的正面反例', '## 关键指标账本', 'T1 · 正向脚感与宽楦承托', 'T2 · 休闲支线鞋垫与楦型摩擦']) {
+    assert.ok(md.includes(token), `report.md must stay 100% expanded and include: ${token}`);
+  }
+
+  // 6. Deterministic SHA-256 tamper guard catches direct edits on HTML
+  fs.writeFileSync(path.join(runDir, 'report.html'), html.replace('展开其余佐证原音', '手工修改标题'), 'utf8');
+  const tamperRes = runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(tamperRes.status, 1, 'tampering folded report.html must fail SHA-256 parity check');
+  assert.match(tamperRes.stdout, /report_out_of_sync_with_spec/);
 });

@@ -1,17 +1,33 @@
 /**
  * planners-quali-box 原生零重型 ML 语料工具箱（corpus-core）。
  *
- * 100% 面向 normalized-corpus.jsonl 运行，零外部 npm / ML 依赖，全程保留 record_id：
+ * 100% 面向 normalized-corpus.jsonl / analysis-dataset.jsonl 运行，零外部 npm / ML 依赖，全程保留 record_id：
  * - profile    语料体检（逻辑记录分布、时间跨度、分组构成、说话者集中度、精确/近似重复与模板刷屏检测）
  * - sample     确定性带种子抽样（stratified / extremes / tail / boundary / random）
  * - search     原文检索（关键词 / 正则 / 否定 / 转折张力 / 元数据过滤）
  * - group      语料归组（--by actor 说话者时间线；--by thread 回复父子链与成员互动深度）
- * - aggregate  编码聚合（校核 coded-corpus.jsonl 全部 record_id，计算频次/交叉表/互斥分区并输出 metrics-ledger.json）
+ * - prepack    聚类审计预处理（精确去重映射、噪音标记、可选词典预标与 2–3gram TF-IDF 粗聚类）
+ * - expand     无损编码展开回写（将簇/单元/记录级编码还原为不可变 analysis-dataset.jsonl 快照）
+ * - aggregate  分析底表聚合（优先消费 analysis-dataset.jsonl 并兼容存量 coded-corpus.jsonl，校验 record_id 与不可变原始列，输出多维频次/交叉表/互斥分区与 metrics-ledger.json）
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { cliFail, intFlag, isBlank, parseStrictArgs, strFlag } from './cli-args.mjs';
+import {
+  inferDatasetKind,
+  mergeImmutableSnapshotRows,
+  resolveAnalysisDatasetPath,
+  resolveNormalizedCorpusPath,
+  validateDatasetSnapshot,
+  writeImmutableDatasetSnapshot,
+} from './dataset-snapshot.mjs';
+import {
+  cmdExpand,
+  cmdPrepack,
+  EXPAND_HELP,
+  PREPACK_HELP,
+} from './corpus-prepack.mjs';
 
 export const CORPUS_HELP = `用法：
   node quali.mjs corpus <子命令> [参数]
@@ -22,7 +38,9 @@ export const CORPUS_HELP = `用法：
   sample     可复现抽样（stratified / extremes / tail / boundary / random，保留完整 record_id 与上下文）
   search     原文检索（关键词、正则、否定、内置中英文转折/张力模式与元数据过滤，输出 record_id 与命中片段）
   group      语料归组（--by actor 按说话者时间线归组；--by thread 重建回复父子链与成员互动深度）
-  aggregate  编码聚合（校核 coded-corpus.jsonl 全部 record_id，确定性计算单/多标签频次、交叉表与互斥分区并写入 metrics-ledger.json）
+  prepack    零重型依赖聚类审计预处理（精确去重与无损 unit_id->record_id[] 映射、纯符号/空文本噪音标记、可选词典预标、2–3gram TF-IDF 粗聚类与 cluster-audit.md 脚手架）
+  expand     无损编码展开回写（将簇级/单元级/记录级编码 100% 还原至不可变 analysis-dataset.jsonl 快照，保留全部原始列与上游属性并阻断静默覆盖）
+  aggregate  分析底表聚合（优先消费不可变 analysis-dataset.jsonl，向后兼容 coded-corpus.jsonl；强校验 record_id 与不可变原始列，汇总单值/数组型多维语义列、交叉表与互斥分区并写入 metrics-ledger.json）
 `;
 
 export const CORPUS_SUBCOMMAND_HELP = {
@@ -74,18 +92,25 @@ export const CORPUS_SUBCOMMAND_HELP = {
   --out <groups.json>         将归组结果写入 JSON 文件
 `,
   aggregate: `用法：
-  node quali.mjs corpus aggregate <coded-corpus.jsonl> --corpus <normalized-corpus.jsonl> [选项]
+  node quali.mjs corpus aggregate <analysis-dataset.jsonl|coded-corpus.jsonl|run-dir> [--corpus <normalized-corpus.jsonl>] [选项]
+
+优先消费不可变分析底表 analysis-dataset.jsonl（传入 <run-dir> 时自动按 analysis-dataset.jsonl > coded-corpus.jsonl 解析），
+向后透明兼容存量 coded-corpus.jsonl；强制校验全部 record_id 与不可变原始列零篡改，支持单值与数组型多维语义属性列聚合及宽表快照落盘。
 
 选项：
-  --corpus <path>             必填：规范化语料 normalized-corpus.jsonl 路径（用于强校验全部 record_id 与关联元数据）
-  --by <field>                编码字段名（默认 code；支持单标签字符串或数组多标签）
-  --cross <field>             可选：交叉分组字段（优先取编码表字段，否则自动回查 normalized-corpus 的 group/dataset_id/evidence_role/raw_meta.xxx）
-  --partition <id>            可选：互斥分区 ID（仅当单标签且分类之和 === 分母时允许写入，多标签或不等时硬拦截）
+  --corpus <path>             规范化语料 normalized-corpus.jsonl 路径（传入 <run-dir> 或同目录存在时可自动发现；用于强校验 record_id、不可变原始列与回查元数据）
+  --by <field>                主聚合字段名（默认 code；支持单值标量/布尔或数组型多标签列）
+  --cross <field>             可选：交叉分组字段（支持单值及数组型多维语义列；优先取底表字段，否则自动回查 normalized-corpus 的 group/dataset_id/evidence_role/raw_meta.xxx）
+  --dims <c1,c2,...>          可选：同步汇总的附加多维语义列（逗号分隔或重复传参，支持单值与数组型列；若传 --out 则一并写入 metrics-ledger.json）
+  --partition <id>            可选：主聚合字段的互斥分区 ID（仅当单标签且分类之和 === 分母时允许写入，多标签或不等时硬拦截）
   --include-uncoded           统计时将空编码记录归入 (uncoded) 桶并纳入分母
   --filter <desc>             可选：自定义指标分母筛选说明
   --max-ids <n>               每个指标与交叉单元格保留的 sample_record_ids 上限（默认 50）
   --out <metrics-ledger.json> 输出或增量更新 metrics-ledger.json
+  --out-dataset <path>        可选：合并不可变原始列与全部多维语义属性列，写出新的不可变 analysis-dataset.jsonl 快照（禁止原地覆写输入文件）
 `,
+  prepack: PREPACK_HELP,
+  expand: EXPAND_HELP,
 };
 
 // ---------------------------------------------------------------------------
@@ -1523,7 +1548,7 @@ function extractLabels(rawValue) {
     const uniq = [];
     const seen = new Set();
     for (const item of rawValue) {
-      if (item === undefined || item === null) continue;
+      if (item === undefined || item === null || typeof item === 'object') continue;
       const s = String(item).trim();
       if (!s || seen.has(s)) continue;
       seen.add(s);
@@ -1531,69 +1556,20 @@ function extractLabels(rawValue) {
     }
     return { labels: uniq, isArray: true };
   }
+  if (typeof rawValue === 'object') return { labels: [], isArray: false };
   const s = String(rawValue).trim();
   return { labels: s ? [s] : [], isArray: false };
 }
 
-async function cmdAggregate(argv) {
-  const parsed = parseStrictArgs(argv, {
-    booleans: ['--include-uncoded'],
-    values: ['--corpus', '--by', '--cross', '--partition', '--filter', '--max-ids', '--out'],
-  });
-  if (parsed.help) return { code: 0, stdout: CORPUS_SUBCOMMAND_HELP.aggregate.trimEnd() };
-
-  const codedPath = parsed.positionals[0];
-  const corpusPath = strFlag(parsed.flags, '--corpus');
-  if (!codedPath || !corpusPath) {
-    cliFail('用法：node quali.mjs corpus aggregate <coded-corpus.jsonl> --corpus <normalized-corpus.jsonl> [--by <field>] [--cross <field>] [--partition <id>] [--out metrics-ledger.json]');
-  }
-
-  const byField = strFlag(parsed.flags, '--by') ?? 'code';
-  const crossField = strFlag(parsed.flags, '--cross') ?? null;
-  const partitionId = strFlag(parsed.flags, '--partition') ?? null;
-  const includeUncoded = Boolean(parsed.flags['--include-uncoded']);
-  const customFilter = strFlag(parsed.flags, '--filter') ?? null;
-  const maxIds = intFlag(parsed.flags, '--max-ids', 50, { min: 1 });
-  const outPath = strFlag(parsed.flags, '--out') ?? null;
-
-  const { abs: absCorpus, records: corpusRecords } = loadJsonl(corpusPath);
-  const { abs: absCoded, records: codedRecords } = loadJsonl(codedPath);
-
-  const corpusById = new Map();
-  for (const rec of corpusRecords) {
-    const rid = String(rec.record_id).trim();
-    corpusById.set(rid, rec);
-  }
-
-  // 强校验：coded-corpus.jsonl 中的每条 record_id 必须存在于 normalized-corpus.jsonl 且不重复
-  const seenCodedIds = new Set();
-  const duplicateIds = [];
-  const unknownIds = [];
-  for (const row of codedRecords) {
-    const rid = String(row.record_id).trim();
-    row.record_id = rid;
-    if (seenCodedIds.has(rid)) duplicateIds.push(rid);
-    seenCodedIds.add(rid);
-    if (!corpusById.has(rid)) unknownIds.push(rid);
-  }
-  if (unknownIds.length > 0) {
-    cliFail(`coded-corpus.jsonl 中存在 ${unknownIds.length} 条未在 normalized-corpus.jsonl 登记的 record_id：${unknownIds.slice(0, 10).join(', ')}`, 1);
-  }
-  if (duplicateIds.length > 0) {
-    cliFail(`coded-corpus.jsonl 中存在重复的 record_id：${[...new Set(duplicateIds)].slice(0, 10).join(', ')}`, 1);
-  }
-  if (codedRecords.length === 0) {
-    cliFail('coded-corpus.jsonl 为空，无法聚合', 1);
-  }
-
+function summarizeFieldDistribution(records, corpusById, fieldName, { includeUncoded, maxIds }) {
   let sawArrayField = false;
   let maxLabelsPerRecord = 0;
   let uncodedCount = 0;
   const validItems = [];
 
-  for (const row of codedRecords) {
+  for (const row of records) {
     const rid = String(row.record_id).trim();
-    const rawVal = getFieldValue(row, byField);
+    const rawVal = getFieldValue(row, fieldName);
     const { labels, isArray } = extractLabels(rawVal);
     if (isArray) sawArrayField = true;
     if (labels.length === 0) {
@@ -1609,10 +1585,6 @@ async function cmdAggregate(argv) {
   }
 
   const denominator = validItems.length;
-  if (denominator === 0) {
-    cliFail(`coded-corpus.jsonl 在字段 "${byField}" 下没有有效编码记录（uncoded=${uncodedCount}）`, 1);
-  }
-
   const isMultiLabel = sawArrayField || maxLabelsPerRecord > 1;
   const categoryMap = new Map();
   for (const item of validItems) {
@@ -1641,7 +1613,108 @@ async function cmdAggregate(argv) {
       };
     });
 
-  const labelSum = categories.reduce((acc, c) => acc + c.count, 0);
+  return {
+    field: fieldName,
+    is_multi_label: isMultiLabel,
+    denominator,
+    uncoded_records: uncodedCount,
+    validItems,
+    categories,
+    labelSum: categories.reduce((acc, c) => acc + c.count, 0),
+  };
+}
+
+async function cmdAggregate(argv) {
+  const parsed = parseStrictArgs(argv, {
+    booleans: ['--include-uncoded'],
+    values: ['--corpus', '--by', '--cross', '--partition', '--filter', '--max-ids', '--out', '--out-dataset'],
+    multiValues: ['--dims'],
+  });
+  if (parsed.help) return { code: 0, stdout: CORPUS_SUBCOMMAND_HELP.aggregate.trimEnd() };
+
+  const targetArg = parsed.positionals[0];
+  const explicitCorpusPath = strFlag(parsed.flags, '--corpus');
+  if (!targetArg) {
+    cliFail('用法：node quali.mjs corpus aggregate <analysis-dataset.jsonl|coded-corpus.jsonl|run-dir> [--corpus <normalized-corpus.jsonl>] [--by <field>] [--cross <field>] [--dims <c1,c2>] [--partition <id>] [--out metrics-ledger.json] [--out-dataset analysis-dataset.jsonl]');
+  }
+
+  const absTarget = path.resolve(targetArg);
+  if (!fs.existsSync(absTarget)) {
+    cliFail(`找不到分析底表或运行目录：${absTarget}`, 1);
+  }
+  const targetIsDir = fs.statSync(absTarget).isDirectory();
+  let codedPath;
+  let datasetKind;
+  if (targetIsDir) {
+    const resolved = resolveAnalysisDatasetPath(absTarget);
+    if (!resolved) {
+      cliFail(`运行目录中未找到 analysis-dataset.jsonl 或 coded-corpus.jsonl：${absTarget}`, 1);
+    }
+    codedPath = resolved.path;
+    datasetKind = resolved.kind;
+  } else {
+    codedPath = absTarget;
+    datasetKind = inferDatasetKind(absTarget);
+  }
+
+  const corpusBaseDir = targetIsDir ? absTarget : path.dirname(absTarget);
+  const corpusPath = explicitCorpusPath
+    ? path.resolve(explicitCorpusPath)
+    : resolveNormalizedCorpusPath(corpusBaseDir);
+  if (!corpusPath) {
+    cliFail('用法：node quali.mjs corpus aggregate <analysis-dataset.jsonl|coded-corpus.jsonl|run-dir> --corpus <normalized-corpus.jsonl>（未在同目录自动发现 normalized-corpus.jsonl，请显式传入 --corpus）');
+  }
+
+  const byField = strFlag(parsed.flags, '--by') ?? 'code';
+  const crossField = strFlag(parsed.flags, '--cross') ?? null;
+  const partitionId = strFlag(parsed.flags, '--partition') ?? null;
+  const includeUncoded = Boolean(parsed.flags['--include-uncoded']);
+  const customFilter = strFlag(parsed.flags, '--filter') ?? null;
+  const maxIds = intFlag(parsed.flags, '--max-ids', 50, { min: 1 });
+  const outPath = strFlag(parsed.flags, '--out') ?? null;
+  const outDatasetPath = strFlag(parsed.flags, '--out-dataset') ?? null;
+  const rawDims = parsed.flags['--dims'] ?? [];
+  const extraDims = [...new Set(
+    rawDims
+      .flatMap((v) => String(v).split(','))
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0 && s !== byField),
+  )];
+
+  const { abs: absCorpus, records: corpusRecords } = loadJsonl(corpusPath);
+  const { abs: absCoded, records: codedRecords } = loadJsonl(codedPath);
+
+  const corpusById = new Map();
+  for (const rec of corpusRecords) {
+    const rid = String(rec.record_id).trim();
+    corpusById.set(rid, rec);
+  }
+
+  if (codedRecords.length === 0) {
+    cliFail(`${path.basename(absCoded)} 为空，无法聚合`, 1);
+  }
+
+  // 强校验：每条 record_id 必须存在于 normalized-corpus.jsonl 且不重复，且携带的任何不可变原始列必须零篡改
+  const snapValidation = validateDatasetSnapshot(codedRecords, corpusById, {
+    label: path.basename(absCoded),
+  });
+  if (snapValidation.errors.length > 0) {
+    cliFail(snapValidation.errors.slice(0, 5).map((e) => e.message).join('\n'), 1);
+  }
+
+  const primaryDist = summarizeFieldDistribution(codedRecords, corpusById, byField, { includeUncoded, maxIds });
+  const {
+    is_multi_label: isMultiLabel,
+    denominator,
+    uncoded_records: uncodedCount,
+    validItems,
+    categories,
+    labelSum,
+  } = primaryDist;
+  if (denominator === 0) {
+    cliFail(`${path.basename(absCoded)} 在字段 "${byField}" 下没有有效编码记录（uncoded=${uncodedCount}）`, 1);
+  }
+
   if (partitionId) {
     if (isMultiLabel || labelSum !== denominator) {
       cliFail(
@@ -1651,7 +1724,7 @@ async function cmdAggregate(argv) {
     }
   }
 
-  // 交叉表统计（优先从编码表取 crossField，否则自动回查 normalized-corpus.jsonl）
+  // 交叉表统计（优先从分析底表取 crossField，支持单值与数组型多维语义列，缺失时自动回查 normalized-corpus.jsonl）
   let crossTab = null;
   if (crossField) {
     const rowBuckets = new Map();
@@ -1659,24 +1732,28 @@ async function cmdAggregate(argv) {
 
     for (const item of validItems) {
       let rawCross = getFieldValue(item.row, crossField);
-      if (rawCross === undefined || rawCross === null || String(rawCross).trim() === '') {
+      let crossLabels = extractLabels(rawCross).labels;
+      if (crossLabels.length === 0) {
         rawCross = getFieldValue(item.corpusRec, crossField);
+        crossLabels = extractLabels(rawCross).labels;
       }
-      const rowKey = isBlank(rawCross) ? '(none)' : String(rawCross).trim();
-      let rBucket = rowBuckets.get(rowKey);
-      if (!rBucket) {
-        rBucket = { total: 0, byLabel: new Map() };
-        rowBuckets.set(rowKey, rBucket);
-      }
-      rBucket.total += 1;
-      for (const label of item.labels) {
-        let cell = rBucket.byLabel.get(label);
-        if (!cell) {
-          cell = { count: 0, sample_record_ids: [] };
-          rBucket.byLabel.set(label, cell);
+      const rowKeysForItem = crossLabels.length > 0 ? crossLabels : ['(none)'];
+      for (const rowKey of rowKeysForItem) {
+        let rBucket = rowBuckets.get(rowKey);
+        if (!rBucket) {
+          rBucket = { total: 0, byLabel: new Map() };
+          rowBuckets.set(rowKey, rBucket);
         }
-        cell.count += 1;
-        if (cell.sample_record_ids.length < maxIds) cell.sample_record_ids.push(item.recordId);
+        rBucket.total += 1;
+        for (const label of item.labels) {
+          let cell = rBucket.byLabel.get(label);
+          if (!cell) {
+            cell = { count: 0, sample_record_ids: [] };
+            rBucket.byLabel.set(label, cell);
+          }
+          cell.count += 1;
+          if (cell.sample_record_ids.length < maxIds) cell.sample_record_ids.push(item.recordId);
+        }
       }
     }
 
@@ -1704,6 +1781,20 @@ async function cmdAggregate(argv) {
       cols: colOrder,
       cells,
     };
+  }
+
+  // 附加多维语义属性列汇总（--dims）
+  const dimensionsOutput = {};
+  const extraDimSummaries = [];
+  for (const dimField of extraDims) {
+    const dimDist = summarizeFieldDistribution(codedRecords, corpusById, dimField, { includeUncoded, maxIds });
+    dimensionsOutput[dimField] = {
+      is_multi_label: dimDist.is_multi_label,
+      denominator: dimDist.denominator,
+      uncoded_records: dimDist.uncoded_records,
+      categories: dimDist.categories,
+    };
+    extraDimSummaries.push(dimDist);
   }
 
   // 组装兼容 metrics-ledger.json 的指标数组
@@ -1765,6 +1856,38 @@ async function cmdAggregate(argv) {
     }
   }
 
+  for (const dimDist of extraDimSummaries) {
+    if (dimDist.denominator === 0) continue;
+    const dimFilterDesc = customFilter || `${path.basename(absCoded)} (field=${dimDist.field}, ${includeUncoded ? 'all records incl. uncoded' : 'coded records'})`;
+    const dimGenDesc = `quali corpus aggregate --by ${byField} --dims ${dimDist.field}`;
+    for (const cat of dimDist.categories) {
+      generatedMetrics.push({
+        metric_id: makeMetricId([dimDist.field, cat.label]),
+        label: `${dimDist.field}: ${cat.label}`,
+        numerator: cat.count,
+        denominator: cat.denominator,
+        percentage: cat.percentage,
+        filter: dimFilterDesc,
+        generation: dimGenDesc,
+        report_tokens: [`${cat.count}/${cat.denominator}`, cat.percentage_display],
+        sample_record_ids: cat.sample_record_ids,
+      });
+    }
+  }
+
+  // 可选：写出不可变 analysis-dataset.jsonl 宽表快照（先校验禁原地覆写，再落盘 metrics-ledger）
+  let emittedDataset = null;
+  if (outDatasetPath) {
+    const mergedRows = mergeImmutableSnapshotRows(codedRecords, corpusById);
+    const writeRes = writeImmutableDatasetSnapshot(outDatasetPath, mergedRows, {
+      forbiddenPaths: [absCoded, absCorpus],
+    });
+    if (!writeRes.ok) {
+      cliFail(writeRes.error, 1);
+    }
+    emittedDataset = writeRes;
+  }
+
   let writtenLedgerPath = null;
   if (outPath) {
     const absOut = path.resolve(outPath);
@@ -1802,6 +1925,8 @@ async function cmdAggregate(argv) {
     stdout: JSON.stringify({
       ok: true,
       command: 'corpus aggregate',
+      dataset_path: absCoded,
+      dataset_kind: datasetKind,
       coded_path: absCoded,
       corpus_path: absCorpus,
       by: byField,
@@ -1810,10 +1935,13 @@ async function cmdAggregate(argv) {
       uncoded_records: uncodedCount,
       denominator,
       ...(partitionId ? { partition_id: partitionId, partition_sum: labelSum } : {}),
+      semantic_columns: snapValidation.semanticColumns,
       categories,
       ...(crossTab ? { cross_tab: crossTab } : {}),
+      ...(extraDims.length > 0 ? { dimensions: dimensionsOutput } : {}),
       generated_metrics_count: generatedMetrics.length,
       ...(writtenLedgerPath ? { out_path: writtenLedgerPath } : {}),
+      ...(emittedDataset ? { out_dataset_path: emittedDataset.path, out_dataset_sha256: emittedDataset.sha256 } : {}),
     }, null, 2),
   };
 }
@@ -1830,6 +1958,8 @@ export async function runCorpusCommand(argv) {
   if (sub === 'sample') return cmdSample(rest);
   if (sub === 'search') return cmdSearch(rest);
   if (sub === 'group') return cmdGroup(rest);
+  if (sub === 'prepack') return cmdPrepack(rest);
+  if (sub === 'expand') return cmdExpand(rest);
   if (sub === 'aggregate') return cmdAggregate(rest);
   cliFail(`未知 corpus 子命令：${sub}`);
 }

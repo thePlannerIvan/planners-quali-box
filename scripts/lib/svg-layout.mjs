@@ -9,22 +9,22 @@ export const FONT_SANS = 'Inter,"SF Pro Text","PingFang SC","Noto Sans CJK SC","
 export const FONT_DISPLAY = 'Inter,"SF Pro Display","PingFang SC","Noto Sans CJK SC","Hiragino Sans GB",system-ui,-apple-system,sans-serif';
 export const FONT_MONO = 'ui-monospace,SFMono-Regular,Menlo,monospace';
 
-// Calibrated Swiss Editorial Token Contract (shared across planners-quali-box & planners-quanti-box)
+// Calibrated Swiss Paper-White Editorial Token Contract (shared across quali/quanti boxes)
 export const PAPER = '#FAFAF8';
 export const SURFACE = '#FFFFFF';
-export const SURFACE_SUBTLE = '#F6F6F2';
-export const INK = '#111111';
+export const SURFACE_SUBTLE = '#F5F5F0';
+export const INK = '#1A1A18';
 export const INK_SECONDARY = '#4A4A45';
-export const INK_MUTED = '#686862';
-export const GRID_HAIRLINE = '#F1F1EC';
-export const RULE_SUBTLE = '#E8E8E2';
-export const AXIS_STRONG = '#111111';
-export const ACCENT = '#B8321A';
-export const ACCENT_SOFT = '#FAF1EF';
-export const BAR_NEUTRAL = '#C9C9C3';
+export const INK_MUTED = '#767670';
+export const GRID_HAIRLINE = '#EFEFE9';
+export const RULE_SUBTLE = '#E2E2DA';
+export const AXIS_STRONG = '#1A1A18';
+export const ACCENT = '#AE3A28';
+export const ACCENT_SOFT = '#FAF2F0';
+export const BAR_NEUTRAL = '#C6C6BE';
 export const BAR_CONTRAST = '#73736D';
 
-// Dark architectural anchor block inverse tokens (high contrast on #111111)
+// Dark architectural SVG focal node inverse tokens (high contrast on #1A1A18)
 export const INVERSE_TEXT = '#FFFFFF';
 export const INVERSE_MUTED = '#D4D4CE';
 export const INVERSE_ACCENT = '#E87A64';
@@ -288,7 +288,7 @@ export function linesHeight(lines, fontSize = 13, lineHeight = 1.46) {
 /**
  * Swiss Editorial direct-labeled horizontal SVG bar chart.
  * Strictly renders numbers already present in metrics-ledger.json (`report_tokens` or exact ratios),
- * highlighting the true maximum value(s) in deep print vermilion `#B8321A`.
+ * highlighting the true maximum value(s) in restrained deep vermilion `#AE3A28`.
  */
 export function renderHorizontalBarChartSvg({
   metrics,

@@ -95,7 +95,7 @@ record_id | evidence_role | verbatim | need_expression | affiliation_axis
 
 ## 报告表达
 
-将定位点极坐标（`angle_deg`、`radius`、`uncertainty_radius`）与迁移差距写入 `report-spec.json`（`method: "needscope"`），运行 `node "<Q>/scripts/quali.mjs" render <run-dir>` 一次编译同源 `report.md` 与单文件 `report.html`。主视觉采用自动极坐标布点、六区低饱和哑光轮盘、不确定性虚线环与防碰撞编号图例，诚实呈现社媒诊断的相对区域与不确定性（区别于雷达图、六条独立进度条或正式常模测量）。
+将定位点极坐标（`angle_deg`、`radius`、`uncertainty_radius`）与迁移差距写入 `report-spec.json`（`method: "needscope"`），运行 `node "<Q>/scripts/quali.mjs" render <run-dir>` 一次编译同源 `report.md` 与单文件 `report.html`。主视觉采用瑞士纸白纯白极坐标配 `#E2E2DA` 同心环与清晰几何符号、不确定性虚线环、深朱红（`#AE3A28`）虚线迁移箭头与右侧齐整防碰撞中文编号目录，诚实呈现社媒诊断的相对区域与不确定性（区别于雷达图、六条独立进度条或正式常模测量）。
 
 推荐页面顺序：
 

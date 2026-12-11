@@ -13,6 +13,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cliFail, parseStrictArgs, strFlag } from './cli-args.mjs';
+import {
+  parseJsonlSnapshot,
+  resolveAnalysisDatasetPath,
+  resolveNormalizedCorpusPath,
+  validateDatasetSnapshot,
+} from './dataset-snapshot.mjs';
 import { escHtml, escMdCell, humanizeEvidenceRole, renderMethodSection } from './method-renderers.mjs';
 import { assembleReport, CANONICAL_WATERMARK } from './report-assembly.mjs';
 import { findRawHtmlInObject, validateWithContract } from './schema.mjs';
@@ -26,8 +32,13 @@ export const RENDER_HELP = `用法：
   node quali.mjs render --help
 
 从单一结构化 report-spec.json + evidence-index.json + claim-ledger.json（及可选
-metrics-ledger.json / source-index.json）同步编译内容 100% 同源的 report.md
-与离线单文件 report.html（禁止在 JSON 中嵌入原始 HTML 片段）。
+metrics-ledger.json / source-index.json / analysis-dataset.jsonl）同步编译内容 100% 同源的
+report.md 与离线单文件 report.html（禁止在 JSON 中嵌入原始 HTML 片段）。
+
+分析底表快照校验：
+  若运行目录存在不可变分析底表 analysis-dataset.jsonl（或存量 coded-corpus.jsonl，按
+  analysis-dataset.jsonl > coded-corpus.jsonl 优先自动发现），render 会在落盘前校验其
+  record_id 与不可变原始列完整性，并在回执 JSON 中透传 dataset_snapshot 摘要。
 
 选项：
   --spec <path>          指定 report-spec.json 路径（默认 <run-dir>/report-spec.json）
@@ -35,6 +46,8 @@ metrics-ledger.json / source-index.json）同步编译内容 100% 同源的 repo
   --claims <path>        指定 claim-ledger.json 路径（默认 <run-dir>/claim-ledger.json）
   --metrics <path>       指定 metrics-ledger.json 路径（默认 <run-dir>/metrics-ledger.json）
   --source-index <path>  指定 source-index.json 路径（默认 <run-dir>/source-index.json）
+  --dataset <path>       可选：显式指定不可变分析底表 analysis-dataset.jsonl（向后兼容 coded-corpus.jsonl）
+  --corpus <path>        可选：指定 normalized-corpus.jsonl 路径用于联动校验分析底表原始列
   --out-md <path>        指定 report.md 输出路径（默认 <run-dir>/report.md）
   --out-html <path>      指定 report.html 输出路径（默认 <run-dir>/report.html）
 `;
@@ -152,19 +165,61 @@ function buildMetricsSection(metrics) {
     </tr>`);
   }
 
-  const html = `<section class="section" id="metrics" data-nav-title="关键指标">
+  const html = `<section class="section" id="metrics" data-nav-title="指标账本" tabindex="-1">
     <p class="eyebrow">指标账本</p>
     <h2>关键指标账本</h2>
-    <div class="table-wrap"><table>
-      <thead><tr><th>指标</th><th>类型</th><th class="num">计算值与口径</th><th class="num">报告字面</th><th>筛选条件</th></tr></thead>
-      <tbody>${rowsHtml.join('\n')}</tbody>
-    </table></div>
+    <p class="dek">正文与图表数值均源自本复算台账；完整明细表默认折叠，按需展开核对口径与筛选条件。</p>
+    <details class="fold fold--panel" data-fold="metrics-ledger">
+      <summary>展开完整关键指标账本</summary>
+      <div class="table-wrap"><table>
+        <thead><tr><th>指标</th><th>类型</th><th class="num">计算值与口径</th><th class="num">报告字面</th><th>筛选条件</th></tr></thead>
+        <tbody>${rowsHtml.join('\n')}</tbody>
+      </table></div>
+    </details>
   </section>`;
 
   return { md: mdLines.join('\n'), html };
 }
 
-function buildFindingsSection(claims, evidenceById) {
+const INLINE_SUPPORT_LIMIT = 2;
+
+function buildClaimThemeMap(spec, claims = []) {
+  const map = new Map();
+  if (spec?.method !== 'inductive-thematic' || !Array.isArray(spec?.method_visual?.themes)) {
+    return map;
+  }
+  const add = (claimId, theme) => {
+    if (!claimId) return;
+    const list = map.get(claimId) ?? [];
+    if (!list.includes(theme)) list.push(theme);
+    map.set(claimId, list);
+  };
+  for (const theme of spec.method_visual.themes) {
+    for (const cid of theme.claim_ids ?? []) {
+      add(cid, theme);
+    }
+  }
+  for (const claim of claims) {
+    if (map.has(claim.claim_id) || !claim.theme) continue;
+    const key = String(claim.theme).trim();
+    const matched = spec.method_visual.themes.find((t) => t.theme_id === key || t.name === key);
+    if (matched) add(claim.claim_id, matched);
+  }
+  return map;
+}
+
+function renderThemeAnchorsHtml(linkedThemes) {
+  if (!Array.isArray(linkedThemes) || linkedThemes.length === 0) return '';
+  const badges = linkedThemes.map((t) => {
+    const stat = t.count !== undefined && t.denominator !== undefined
+      ? ` · ${t.count}/${t.denominator}${t.percentage !== undefined ? ` (${t.percentage}%)` : ''}`
+      : '';
+    return `<span class="status-tag status-tag--accent">${escHtml(t.theme_id)} · ${escHtml(t.name)}${escHtml(stat)}</span>`;
+  });
+  return `<div class="finding-anchors">${badges.join('')}</div>`;
+}
+
+function buildFindingsSection(claims, evidenceById, { themeByClaimId = new Map() } = {}) {
   const mdLines = ['## 主张、支持原音与反证', ''];
   const cardsHtml = [];
 
@@ -174,6 +229,7 @@ function buildFindingsSection(claims, evidenceById) {
     const heading = c.title ? `核心主张 ${seq} · ${c.title}` : `核心主张 ${seq}`;
     const supports = (c.support_ids ?? []).map((id) => evidenceById.get(id)).filter(Boolean);
     const counters = (c.counter_ids ?? []).map((id) => evidenceById.get(id)).filter(Boolean);
+    const linkedThemes = themeByClaimId.get(c.claim_id) ?? [];
 
     mdLines.push(`### ${heading}`);
     mdLines.push(`- **主张（${statusLabel}${c.single_source_downgrade ? ' · 单源降信' : ''}）**：${c.claim}`);
@@ -192,19 +248,26 @@ function buildFindingsSection(claims, evidenceById) {
     }
     mdLines.push('');
 
-    const supportHtml = supports.length
-      ? `<ul class="evidence">${supports.map(renderEvidenceItemHtml).join('\n')}</ul>`
+    const inlineSupports = supports.slice(0, INLINE_SUPPORT_LIMIT);
+    const extraSupports = supports.slice(INLINE_SUPPORT_LIMIT);
+
+    const inlineSupportHtml = inlineSupports.length
+      ? `<ul class="evidence evidence--inline">${inlineSupports.map(renderEvidenceItemHtml).join('\n')}</ul>`
+      : '';
+    const extraSupportHtml = extraSupports.length
+      ? `<details class="fold" data-fold="extra-supports"><summary>展开其余佐证原音</summary><ul class="evidence">${extraSupports.map(renderEvidenceItemHtml).join('\n')}</ul></details>`
       : '';
     const counterHtml = counters.length
-      ? `<div class="counter"><b>反证原音：</b><ul class="evidence">${counters.map(renderEvidenceItemHtml).join('\n')}</ul></div>`
-      : `<div class="counter"><b>反证检索记录：</b>${escHtml(c.counter_search_note || '未提供反证记录')}</div>`;
+      ? `<details class="fold fold--counter" data-fold="counter-evidence"><summary>展开反证原音与边界记录</summary><div class="counter"><b>反证原音：</b><ul class="evidence">${counters.map(renderEvidenceItemHtml).join('\n')}</ul></div></details>`
+      : `<details class="fold fold--counter" data-fold="counter-evidence"><summary>展开反证检索记录</summary><p class="counter-note"><b>反证检索记录：</b>${escHtml(c.counter_search_note || '未提供反证记录')}</p></details>`;
 
     cardsHtml.push(`<article class="finding" data-claim-id="${escHtml(c.claim_id)}">
-      <div class="finding-head"><span class="eyebrow">核心主张 ${seq} · ${escHtml(statusLabel)}${c.single_source_downgrade ? ' · 单源降信' : ''}</span></div>
+      <div class="finding-head"><span class="eyebrow">核心主张 ${seq} · ${escHtml(statusLabel)}${c.single_source_downgrade ? ' · 单源降信' : ''}</span>${renderThemeAnchorsHtml(linkedThemes)}</div>
       <h3>${escHtml(c.title || c.claim)}</h3>
       ${c.title ? `<p class="reasoning"><b>主张：</b>${escHtml(c.claim)}</p>` : ''}
       ${c.reasoning ? `<p class="reasoning">${escHtml(c.reasoning)}</p>` : ''}
-      ${supportHtml}
+      ${inlineSupportHtml}
+      ${extraSupportHtml}
       ${counterHtml}
       <div class="finding-foot">
         <span class="confidence ${confidenceClass(c.confidence)}">置信度：${escHtml(c.confidence)} · ${escHtml(c.confidence_reason)}</span>
@@ -213,9 +276,9 @@ function buildFindingsSection(claims, evidenceById) {
     </article>`);
   }
 
-  const html = `<section class="section" id="findings" data-nav-title="主张与证据">
+  const html = `<section class="section" id="findings" data-nav-title="主张与证据" tabindex="-1">
     <p class="eyebrow">主张与取证</p>
-    <h2>主张、支持原音与反证</h2>
+    <h2>主张、精选原音与反证</h2>
     ${cardsHtml.join('\n')}
   </section>`;
 
@@ -345,7 +408,8 @@ export function compileReportArtifacts({
   }
 
   const methodSection = renderMethodSection(spec.method, spec.method_visual, { evidenceById, metricsById });
-  const findingsSection = buildFindingsSection(selectedClaims, evidenceById);
+  const themeByClaimId = buildClaimThemeMap(spec, selectedClaims);
+  const findingsSection = buildFindingsSection(selectedClaims, evidenceById, { themeByClaimId });
   const metricsSection = buildMetricsSection(selectedMetrics);
 
   const appendixEvidence = [...evidenceDoc.entries];
@@ -452,12 +516,32 @@ export function compileReportArtifacts({
 
   const contentHtml = [methodSection.html, findingsSection.html, metricsSection.html].filter(Boolean).join('\n');
 
+  const dynamicTocItems = [];
+  for (const m of contentHtml.matchAll(/<section\b[^>]*\bclass="[^"]*\bsection\b[^"]*"[^>]*>/gi)) {
+    const tag = m[0];
+    const idMatch = tag.match(/\bid="([^"]+)"/i);
+    const titleMatch = tag.match(/\bdata-nav-title="([^"]+)"/i);
+    if (idMatch && titleMatch) {
+      dynamicTocItems.push({ id: idMatch[1], titleHtml: titleMatch[1] });
+    }
+  }
+  const tocItems = [
+    { id: 'answer', titleHtml: '先看答案' },
+    { id: 'data', titleHtml: '数据来源' },
+    ...dynamicTocItems,
+    { id: 'sources', titleHtml: '来源与附录' },
+  ];
+  const tocItemsHtml = tocItems
+    .map((item, idx) => `<li><a href="#${item.id}"><span class="toc-num">${String(idx + 1).padStart(2, '0')}</span><span>${item.titleHtml}</span></a></li>`)
+    .join('');
+
   const assembled = assembleReport({
     frameHtml,
     contentHtml,
     placeholders: {
       METHOD_SLUG: escHtml(spec.method),
       ARTIFACT_VERSION: artifactVersion,
+      TOC_ITEMS: tocItemsHtml,
       REPORT_TITLE: escHtml(spec.meta.title),
       METHOD_NAME: escHtml(spec.meta.method_name),
       REPORT_TYPE: escHtml(spec.meta.report_type),
@@ -516,13 +600,13 @@ export function compileReportArtifacts({
 
 export async function runRenderCommand(argv) {
   const parsed = parseStrictArgs(argv, {
-    values: ['--spec', '--evidence', '--claims', '--metrics', '--source-index', '--out-md', '--out-html'],
+    values: ['--spec', '--evidence', '--claims', '--metrics', '--source-index', '--dataset', '--corpus', '--out-md', '--out-html'],
   });
   if (parsed.help) return { code: 0, stdout: RENDER_HELP.trimEnd() };
 
   const runDirArg = parsed.positionals[0];
   if (!runDirArg && !strFlag(parsed.flags, '--spec')) {
-    cliFail('用法：node quali.mjs render <run-dir> [--spec ...] [--out-md ...] [--out-html ...]');
+    cliFail('用法：node quali.mjs render <run-dir> [--spec ...] [--dataset ...] [--out-md ...] [--out-html ...]');
   }
 
   const runDir = runDirArg ? path.resolve(runDirArg) : path.dirname(path.resolve(strFlag(parsed.flags, '--spec')));
@@ -553,6 +637,16 @@ export async function runRenderCommand(argv) {
         path.join(runDir, 'source-index.json'),
         path.join(runDir, 'work', '01_design', 'source-index.json'),
       ]);
+  const explicitDatasetFlag = strFlag(parsed.flags, '--dataset');
+  const datasetInfo = resolveAnalysisDatasetPath(runDir, { explicitPath: explicitDatasetFlag });
+  if (explicitDatasetFlag && !datasetInfo) {
+    cliFail(`缺少 --dataset 指定的分析底表：${path.resolve(explicitDatasetFlag)}`, 1);
+  }
+  const explicitCorpusFlag = strFlag(parsed.flags, '--corpus');
+  const corpusPath = resolveNormalizedCorpusPath(runDir, { explicitPath: explicitCorpusFlag });
+  if (explicitCorpusFlag && !corpusPath) {
+    cliFail(`缺少 --corpus 指定的规范化语料：${path.resolve(explicitCorpusFlag)}`, 1);
+  }
   const outMdPath = strFlag(parsed.flags, '--out-md')
     ? path.resolve(strFlag(parsed.flags, '--out-md'))
     : path.join(runDir, 'report.md');
@@ -565,6 +659,38 @@ export async function runRenderCommand(argv) {
   const claimsDoc = readJsonStrict(claimsPath, 'claim-ledger.json');
   const metricsDoc = metricsPath ? readJsonStrict(metricsPath, 'metrics-ledger.json') : { schema_version: '2.0', metrics: [] };
   const sourceIndexDoc = sourceIndexPath ? readJsonStrict(sourceIndexPath, 'source-index.json') : null;
+
+  let datasetSnapshot = null;
+  if (datasetInfo) {
+    const parsedDs = parseJsonlSnapshot(datasetInfo.path);
+    if (parsedDs.errors.length > 0) {
+      cliFail(`分析底表解析失败（未写入任何文件）：\n- ${parsedDs.errors.slice(0, 5).map((e) => e.message).join('\n- ')}`, 1);
+    }
+    let corpusById = null;
+    if (corpusPath) {
+      const parsedCorpus = parseJsonlSnapshot(corpusPath);
+      if (parsedCorpus.errors.length > 0) {
+        cliFail(`normalized-corpus.jsonl 解析失败（未写入任何文件）：\n- ${parsedCorpus.errors.slice(0, 5).map((e) => e.message).join('\n- ')}`, 1);
+      }
+      corpusById = new Map();
+      for (const rec of parsedCorpus.records) {
+        if (rec?.record_id) corpusById.set(String(rec.record_id).trim(), rec);
+      }
+    }
+    const dsVal = validateDatasetSnapshot(parsedDs.records, corpusById, {
+      label: path.basename(datasetInfo.path),
+    });
+    if (dsVal.errors.length > 0) {
+      cliFail(`分析底表前置校验失败（未写入任何文件）：\n- ${dsVal.errors.slice(0, 5).map((e) => e.message).join('\n- ')}`, 1);
+    }
+    datasetSnapshot = {
+      kind: datasetInfo.kind,
+      path: datasetInfo.path,
+      sha256: parsedDs.sha256,
+      row_count: dsVal.rowCount,
+      semantic_columns: dsVal.semanticColumns,
+    };
+  }
 
   const compiled = compileReportArtifacts({
     spec,
@@ -605,6 +731,7 @@ export async function runRenderCommand(argv) {
       evidence_entries: compiled.evidenceEntries,
       evidence_handles_cited: compiled.evidenceHandlesCited,
       metrics_rendered: compiled.metricsRendered,
+      ...(datasetSnapshot ? { dataset_snapshot: datasetSnapshot } : {}),
     }, null, 2),
   };
 }

@@ -34,11 +34,11 @@
 **Planners Quali Box** 把定性研究变成一套**先体检、再定法、后取证、可回源**的工作流：
 
 ```text
-你的原话材料（CSV / XLSX / JSON / Markdown / TXT）
-  → 1. 自动体检数据结构与覆盖盲区，为你匹配最合适的主分析方法
+你的原话材料（CSV / TSV / XLSX / JSON / Markdown / TXT）
+  → 1. 自动体检数据结构与覆盖盲区（脏导出支持 repaired_from 可复现修复溯源），匹配最合适的主分析方法
   → 2. 暂停向你亮明方案并等你确认（未批准绝不进入正式编码与出图）
-  → 3. 规范化编号 + 小样本校准 + 反向找反例审计
-  → 4. 交付：可追溯的 Markdown 报告 + 断网可双击打开的单文件 HTML 报告
+  → 3. 规范化编号 + 小样本校准 + 中大语料四段式聚类审计编码（prepack / expand）+ 反向找反例审计
+  → 4. 交付：100% 全展开 Markdown + 瑞士纸白渐进折叠单文件离线 HTML（带左侧轻量目录与不可变分析底表）
 ```
 
 - **8+1 种内置定性路线（8 套经典理论框架 + 1 套通用归纳主题分析），不用自己背术语**：你只需把材料和想解决的业务问题丢给它，它会自动按“问题 × 证据条件”匹配路线（必要时最多叠加辅助视角），且绝不把不同理论揉成糊涂总分：
@@ -55,7 +55,7 @@
 | 小圈层或粉丝群体怎么形成暗语、仪式与归属感 | 品牌社群与数字民族志 | 社群角色、黑话词典与内部价值秩序 |
 | 通用开放题、客服工单、差评归因或无预设理论框架的探索主题 | 通用归纳主题分析（Inductive Thematic） | 互斥主题编码表、频次占比图、主题内部张力与反证边界 |
 
-- **每条结论都带原话与反例边界**：报告里只写能回到原话编号的结论，并明确写清“有多少样本支撑、哪里有相反声音、哪里根本没数据”。
+- **每条结论都带原话与反例边界，且可直通定量复算**：报告只写能回到原话编号的观察性结论，HTML 端以瑞士纸白简报流 + 左侧轻量常驻目录 + `渐进折叠（Progressive Disclosure）`呈现核心结论与 1–2 条精选原音（其余原音、反证检索与完整指标表默认折叠，Markdown 100% 全展开），并产出统一 `record_id` 主键的不可变`分析底表（Analysis Dataset）`（`analysis-dataset.jsonl`）供下游 `planners-quanti-box` 无缝承接。
 
 ---
 
@@ -112,7 +112,7 @@ npx skills add https://github.com/thePlannerIvan/planners-quali-box --skill plan
   1. `$PLANNERS_MODULES_HOME/planners-fact-check`
   2. 祖先目录下的平铺兄弟 `<skills-root>/planners-fact-check` 或 monorepo 分类目录
   3. `$PLANNERS_MODULES_INSTALL_DIR/planners-fact-check` 或 `~/.planners-modules/planners-fact-check`
-- **零重型 ML / npm 依赖**：主 CLI（`scripts/quali.mjs`）100% 纯 Node ESM 运行 CSV/TSV/JSON/JSONL 入库与全部 `corpus` 语料分析原语；仅在直接读取 `.xlsx`/`.xls` 多工作表工作簿时调用可选轻量 Python 辅助脚本（`scripts/lib/read_excel.py`，需 `openpyxl` / `xlrd`，缺失时给出单行安装提示）。
+- **零重型 ML / npm 依赖**：主 CLI（`scripts/quali.mjs`）100% 纯 Node ESM 运行 CSV/TSV/JSON/JSONL 入库（含可选 `repaired_from` `修复溯源（Repaired Lineage）`）与全部 `corpus` 原语（含零外部依赖 `prepack` 2–3gram TF-IDF 粗聚类与 `expand` 100% 无损展开回写不可变 `analysis-dataset.jsonl`）；仅在直接读取 `.xlsx`/`.xls` 多工作表工作簿时调用可选轻量 Python 辅助脚本（`scripts/lib/read_excel.py`，需 `openpyxl` / `xlrd`，缺失时给出单行安装提示）。
 
 ```bash
 # 检查 planners-fact-check 模组解析是否就绪
@@ -126,7 +126,7 @@ planners-quali-box/
 ├── SKILL.md
 ├── GLOSSARY.md          # 领域词表与术语边界
 ├── agents/openai.yaml
-├── assets/              # Swiss Editorial 报告骨架与排版视觉规范（8+1 套结构图由脚本数据驱动直出）
+├── assets/              # 瑞士纸白出版风（Swiss Paper-White Editorial）报告骨架、排版与观察性短题规范（8+1 套结构图由脚本数据驱动直出）
 ├── contracts/           # 4 份规范化清单与报告规格 JSON Schema
 ├── evals/               # 合成语料、方法测试夹具、评分标准与统一回归入口（evals/run.mjs）
 ├── references/          # 8+1 种主方法、分阶段细则（stages.md）、辅助镜头、CLI 配置约定与网络研究规范
@@ -158,4 +158,4 @@ node evals/run.mjs
 
 ## English Summary
 
-Planners Quali Box is an evidence-grounded qualitative research Skill for interviews, social posts, reviews, and open-ended responses. It inspects corpus viability, recommends one of 8+1 frameworks (eight canonical qualitative frameworks plus general Inductive Thematic Analysis), waits for explicit user confirmation before coding, runs counter-evidence audits, and delivers Markdown plus an offline single-file HTML report.
+Planners Quali Box is an evidence-grounded qualitative research Skill for interviews, social posts, reviews, and open-ended responses. It inspects corpus viability, supports auditable `repaired_from` dirty-export lineage, runs zero-ML four-stage cluster-audited coding into an immutable `analysis-dataset.jsonl` snapshot, recommends one of 8+1 frameworks, waits for explicit user confirmation before coding, runs counter-evidence audits, and delivers a 100%-expanded Markdown report alongside a Swiss paper-white progressive-disclosure single-file HTML report.

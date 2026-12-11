@@ -3,10 +3,10 @@
  * planners-quali-box 唯一统一回归入口（零外部 npm 依赖）。
  *
  * 一次串联全部黑盒回归套：
- *  1. SKILL.md 结构/行数（70–90 行）与 evals.json 数据集/Prompt 完整性检查
- *  2. scripts/test_quali_cli.mjs（ingest + corpus 五子命令 + 大语料性能）
- *  3. scripts/test_quali_render_and_check.mjs（8+1 单源编译 + 硬门禁 + verified_analysis 交接）
- *  4. scripts/test_quali_visuals_and_shell.mjs（Swiss Editorial 外壳 + 9 套结构图 + visual-smoke Chromium）
+ *  1. SKILL.md 结构/行数（70–90 行）、Wave 1 术语/退役清扫防回归与 evals.json 完整性检查
+ *  2. scripts/test_quali_cli.mjs（ingest 含 repaired_from + corpus 七子命令含 prepack/expand/多维聚合 + 大语料性能）
+ *  3. scripts/test_quali_render_and_check.mjs（8+1 单源编译 + 硬门禁 + analysis-dataset.jsonl + verified_analysis 交接）
+ *  4. scripts/test_quali_visuals_and_shell.mjs（瑞士纸白出版风外壳 + 左侧轻目录 + <details> 渐进折叠 + 9 套结构图 + visual-smoke Chromium）
  *  5. scripts/test_evidence_pipeline.mjs（端到端证据管线 + 离线契约）
  *  6. scripts/test_no_review_surface.mjs（无内嵌审阅缝/静态确认表单/web storage 守卫）
  *  7. scripts/lib/planners-modules.test.mjs（公共底座只读解析适配器）
@@ -54,8 +54,38 @@ function runCheckStaticDocs() {
   assert.match(skillText, /Mid-stream resumption|中途重入/, 'SKILL.md must document Mid-stream resumption');
   assert.match(skillText, /GLOSSARY\.md/, 'SKILL.md must link to GLOSSARY.md');
   assert.match(skillText, /open-artifact/, 'SKILL.md must document optional post-delivery open-artifact write-back to report-spec.json');
+  assert.match(skillText, /分析底表（Analysis Dataset）/, 'SKILL.md must align with GLOSSARY term 分析底表（Analysis Dataset）');
+  assert.match(skillText, /修复溯源（Repaired Lineage）/, 'SKILL.md must align with GLOSSARY term 修复溯源（Repaired Lineage）');
+  assert.match(skillText, /聚类审计编码（Cluster-Audited Coding）/, 'SKILL.md must align with GLOSSARY term 聚类审计编码（Cluster-Audited Coding）');
+  assert.match(skillText, /渐进折叠（Progressive Disclosure）/, 'SKILL.md must align with GLOSSARY term 渐进折叠（Progressive Disclosure）');
+  assert.match(skillText, /prepack\\?\|expand/, 'SKILL.md Tools corpus row must include prepack and expand');
+  assert.match(skillText, /repaired_from/, 'SKILL.md must include Context Pointer for repaired_from');
   assert.doesNotMatch(skillText, /confirmation_status/, 'SKILL.md must not revive confirmation_status state machine');
   assert.doesNotMatch(skillText, /report-data\.json|validate_evidence\.mjs|assets\/methods\//, 'SKILL.md must not reference retired legacy scaffolding');
+  assert.doesNotMatch(skillText, /编码语料（coded-corpus）|coded-corpus\.jsonl/, 'SKILL.md must use 分析底表（Analysis Dataset） rather than retired primary coded-corpus wording');
+
+  // Wave 1 Deprecation Sweep anti-regression across active docs (excluding GLOSSARY _Avoid_ notes, CHANGELOG, and docs/)
+  const activeDocs = [
+    'SKILL.md',
+    'README.md',
+    'assets/report-style-guide.md',
+    'evals/rubric.md',
+    'evals/runbook.md',
+    ...fs.readdirSync(path.join(ROOT, 'references'))
+      .filter((name) => name.endsWith('.md'))
+      .map((name) => path.join('references', name)),
+  ];
+  const retiredDocPatterns = [
+    { rx: /编码语料（coded-corpus）/, label: 'retired primary term 编码语料（coded-corpus）' },
+    { rx: /#111111|#B8321A|#E8E8E2/i, label: 'retired legacy color token (#111111 / #B8321A / #E8E8E2)' },
+    { rx: /纯黑顶部锚定块|左侧纯黑目录导航|深色抽屉|黑底首屏|哑光赭石/, label: 'retired dark hero/drawer or legacy TBWA palette wording' },
+  ];
+  for (const rel of activeDocs) {
+    const text = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    for (const { rx, label } of retiredDocPatterns) {
+      assert.doesNotMatch(text, rx, `${rel} must not contain ${label}`);
+    }
+  }
 
   const evalsJson = JSON.parse(fs.readFileSync(path.join(EVALS_DIR, 'evals.json'), 'utf8'));
   assert.ok(Array.isArray(evalsJson.cases) && evalsJson.cases.length >= 10, 'evals.json must cover routing + all 8+1 methods (>=10 cases)');

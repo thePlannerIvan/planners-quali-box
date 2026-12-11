@@ -82,26 +82,51 @@ async function createInductiveRun(baseDir, {
   provenance = 'source',
   coverageStatus = 'full',
   extraDatasets = [],
+  repairedFrom = false,
 } = {}) {
   const rawDir = path.join(baseDir, 'raw');
   const runDir = path.join(baseDir, 'run');
   fs.mkdirSync(rawDir, { recursive: true });
   fs.mkdirSync(runDir, { recursive: true });
 
-  const csvPath = path.join(rawDir, 'nps_open.csv');
-  fs.writeFileSync(csvPath, [
+  const cleanCsvText = [
     'id,author,role,thread,segment,time,body,note',
     'r1,用户甲,survey_open_ended,th-1,贬损者,2026-03-01,自动续费前完全没有弹窗提醒，扣款后找客服还要等3天，但产品核心同步功能确实好用,NPS-Q2',
     'r2,用户乙,survey_open_ended,th-2,贬损者,2026-03-02,价格涨了却没有提前通知老用户，续费提示藏在邮箱垃圾箱里很劝退,NPS-Q2',
     'r3,用户丙,survey_open_ended,th-3,推荐者,2026-03-03,年付前两天收到了短信提醒，续费流程很清楚，是我用过最省心的工具,NPS-Q2',
     'r4,用户丁,survey_open_ended,th-4,贬损者,2026-03-04,移动端离线编辑经常同步冲突，导出PDF偶尔排版错位，电话联系13800138000也没人接,NPS-Q2',
     'r5,用户戊,survey_open_ended,th-5,中立者,2026-03-05,基础功能够用，但是移动端离线编辑还是会丢草稿,NPS-Q2',
-  ].join('\n') + '\n', 'utf8');
+  ].join('\n') + '\n';
+
+  let datasetPathRel = 'raw/nps_open.csv';
+  let repairedPaths = null;
+  if (repairedFrom) {
+    const repDir = path.join(baseDir, 'repaired');
+    const scriptsDir = path.join(baseDir, 'scripts');
+    fs.mkdirSync(repDir, { recursive: true });
+    fs.mkdirSync(scriptsDir, { recursive: true });
+
+    const dirtyRawPath = path.join(rawDir, 'nps_open_dirty.csv');
+    const workingCleanPath = path.join(repDir, 'nps_open_clean.csv');
+    const repairScriptPath = path.join(scriptsDir, 'repair_nps.py');
+    const repairLogPath = path.join(repDir, 'repair-log.md');
+
+    fs.writeFileSync(dirtyRawPath, cleanCsvText.replace('r3,', 'id,author,role,thread,segment,time,body,note\nr3,'), 'utf8');
+    fs.writeFileSync(workingCleanPath, cleanCsvText, 'utf8');
+    fs.writeFileSync(repairScriptPath, '#!/usr/bin/env python3\n# Removes stitched duplicate header row 4\nprint("ok")\n', 'utf8');
+    fs.writeFileSync(repairLogPath, '# Repair Log\n\n- Source: raw/nps_open_dirty.csv\n- Removed duplicate stitched header at line 4\n- Output: repaired/nps_open_clean.csv (5 records)\n', 'utf8');
+
+    datasetPathRel = 'repaired/nps_open_clean.csv';
+    repairedPaths = { dirtyRawPath, workingCleanPath, repairScriptPath, repairLogPath };
+  } else {
+    const csvPath = path.join(rawDir, 'nps_open.csv');
+    fs.writeFileSync(csvPath, cleanCsvText, 'utf8');
+  }
 
   const cfgPath = path.join(baseDir, 'corpus-config.json');
   const mainDataset = {
     dataset_id: 'nps-open-q2',
-    path: 'raw/nps_open.csv',
+    path: datasetPathRel,
     format: 'csv',
     provenance,
     role: 'NPS 开放题一手原声',
@@ -114,6 +139,16 @@ async function createInductiveRun(baseDir, {
     group_field: 'segment',
     timestamp_field: 'time',
     context_fields: ['note', 'segment'],
+    ...(repairedFrom
+      ? {
+          repaired_from: {
+            path: 'raw/nps_open_dirty.csv',
+            script: 'scripts/repair_nps.py',
+            log: 'repaired/repair-log.md',
+            summary: '剔除第4行拼接重复表头，保留5条原始开放题记录',
+          },
+        }
+      : {}),
     ...(coverageStatus === 'partial'
       ? {
           coverage_status: 'partial',
@@ -401,7 +436,7 @@ async function createInductiveRun(baseDir, {
   fs.writeFileSync(path.join(runDir, 'metrics-ledger.json'), JSON.stringify(metricsLedger, null, 2));
   fs.writeFileSync(path.join(runDir, 'report-spec.json'), JSON.stringify(reportSpec, null, 2));
 
-  return { rawDir, runDir, evidenceIndex, claimLedger, metricsLedger, reportSpec };
+  return { rawDir, runDir, evidenceIndex, claimLedger, metricsLedger, reportSpec, repairedPaths };
 }
 
 // ---------------------------------------------------------------------------
@@ -1137,7 +1172,7 @@ test('quali check rejects empty counter_ids without counter_search_note, unassig
   assert.equal(rBadScalar.status, 1);
   assert.ok(JSON.parse(rBadScalar.stdout).errors.some((e) => e.code === 'metric_scalar_mismatch'));
 
-  // 5. Whole-number boundary collision: token "2.6%" MUST NOT match "12.6%"
+  // 5. Whole-number boundary collision: bound metric token "2.6%" MUST NOT match "12.6%"
   await resetAll();
   const boundaryMetrics = structuredClone(metricsLedger);
   boundaryMetrics.metrics.push({
@@ -1151,7 +1186,10 @@ test('quali check rejects empty counter_ids without counter_search_note, unassig
     generation: 'manual',
     report_tokens: ['2.6%'],
   });
+  const boundarySpec = structuredClone(reportSpec);
+  boundarySpec.metric_refs = [...boundarySpec.metric_refs, 'tiny-share'];
   fs.writeFileSync(path.join(runDir, 'metrics-ledger.json'), JSON.stringify(boundaryMetrics, null, 2));
+  fs.writeFileSync(path.join(runDir, 'report-spec.json'), JSON.stringify(boundarySpec, null, 2));
   // Manually replace 2.6% with 12.6% in report.md so substring exists but whole-number does NOT
   const mdOrig = fs.readFileSync(path.join(runDir, 'report.md'), 'utf8');
   fs.writeFileSync(path.join(runDir, 'report.md'), `${mdOrig}\n边缘测试提到 12.6%。\n`);
@@ -1313,6 +1351,339 @@ test('quali check auto-registers verified_analysis on PASS, preserves provenance
   }
   assert.ok(orphans.includes('91'), `fabricated 91 must be flagged as orphan; orphans=${JSON.stringify(orphans)}`);
   assert.ok(orphans.includes('888'), `fabricated 888 must be flagged as orphan; orphans=${JSON.stringify(orphans)}`);
+});
+
+// ---------------------------------------------------------------------------
+// Slice 6: check repaired_from integrity gate (happy path + all tamper/missing/excluded blocks)
+// ---------------------------------------------------------------------------
+
+test('quali check verifies repaired_from lineage end-to-end (including handoff & idempotency) and blocks missing raw/script/log, hash drift, empty log, or excluded/unread raw origins', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-repaired-check-'));
+  t.after(() => rmDir(dir));
+
+  // Verify check --help documents repaired_from & analysis-dataset.jsonl
+  const helpRes = await runCli(['check', '--help']);
+  assert.equal(helpRes.status, 0);
+  assert.match(helpRes.stdout, /repaired_from/, 'check --help must document repaired_from verification');
+  assert.match(helpRes.stdout, /analysis-dataset\.jsonl/, 'check --help must document analysis-dataset.jsonl');
+
+  const { runDir, repairedPaths } = await createInductiveRun(dir, { repairedFrom: true });
+  assert.equal((await runCli(['render', runDir])).status, 0);
+
+  // 1. Clean repaired_from run passes check + auto verified_analysis handoff + idempotent 2nd check + downstream import-analysis
+  const chk1 = await runCli(['check', runDir, '--strict-files']);
+  assert.equal(chk1.status, 0, `repaired_from check failed:\n${chk1.stdout}\n${chk1.stderr}`);
+  const out1 = JSON.parse(chk1.stdout);
+  assert.equal(out1.valid, true);
+  assert.equal(out1.handoff?.registered, true);
+  assert.equal(out1.handoff?.provenance, 'verified_derived');
+
+  const chk2 = await runCli(['check', runDir, '--strict-files']);
+  assert.equal(chk2.status, 0, `2nd repaired_from check (idempotency) failed:\n${chk2.stdout}\n${chk2.stderr}`);
+
+  const downDir = path.join(dir, 'downstream');
+  fs.mkdirSync(path.join(downDir, 'raw'), { recursive: true });
+  const downIdx = path.join(downDir, 'source-index.json');
+  assert.equal((await runFactCheck(['ledger', 'init', downIdx, '--source-root', 'raw'])).status, 0);
+  const impRes = await runFactCheck(['ledger', 'import-analysis', downIdx, '--from-analysis', runDir, '--stamp', '--strict-files']);
+  assert.equal(impRes.status, 0, `downstream import-analysis on repaired run failed:\n${impRes.stdout}\n${impRes.stderr}`);
+
+  // Backup clean files for negative tamper assertions
+  const idxPath = path.join(runDir, 'source-index.json');
+  const cleanIdxText = fs.readFileSync(idxPath, 'utf8');
+  const cleanRawText = fs.readFileSync(repairedPaths.dirtyRawPath, 'utf8');
+  const cleanWorkingText = fs.readFileSync(repairedPaths.workingCleanPath, 'utf8');
+  const cleanScriptText = fs.readFileSync(repairedPaths.repairScriptPath, 'utf8');
+  const cleanLogText = fs.readFileSync(repairedPaths.repairLogPath, 'utf8');
+
+  const restoreClean = () => {
+    fs.writeFileSync(idxPath, cleanIdxText, 'utf8');
+    fs.writeFileSync(repairedPaths.dirtyRawPath, cleanRawText, 'utf8');
+    fs.writeFileSync(repairedPaths.workingCleanPath, cleanWorkingText, 'utf8');
+    fs.writeFileSync(repairedPaths.repairScriptPath, cleanScriptText, 'utf8');
+    fs.writeFileSync(repairedPaths.repairLogPath, cleanLogText, 'utf8');
+  };
+
+  // 2. Missing untouched raw file -> MUST block even without --strict-files
+  restoreClean();
+  fs.unlinkSync(repairedPaths.dirtyRawPath);
+  const rMissingRaw = await runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(rMissingRaw.status, 1, 'missing untouched raw file MUST fail check');
+  assert.ok(
+    JSON.parse(rMissingRaw.stdout).errors.some((e) => e.code === 'repaired_origin_missing'),
+    `expected repaired_origin_missing, got ${rMissingRaw.stdout}`,
+  );
+
+  // 3. Untouched raw file hash drift -> MUST block
+  restoreClean();
+  fs.writeFileSync(repairedPaths.dirtyRawPath, `${cleanRawText}# tampered\n`, 'utf8');
+  const rDriftRaw = await runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(rDriftRaw.status, 1);
+  assert.ok(
+    JSON.parse(rDriftRaw.stdout).errors.some((e) => e.code === 'repaired_origin_hash_mismatch' || e.code === 'source_index_origin_hash_mismatch'),
+    `expected raw origin hash mismatch, got ${rDriftRaw.stdout}`,
+  );
+
+  // 4. Missing repair script -> MUST block
+  restoreClean();
+  fs.unlinkSync(repairedPaths.repairScriptPath);
+  const rMissingScript = await runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(rMissingScript.status, 1);
+  assert.ok(
+    JSON.parse(rMissingScript.stdout).errors.some((e) => e.code === 'repaired_script_missing'),
+    `expected repaired_script_missing, got ${rMissingScript.stdout}`,
+  );
+
+  // 5. Repair script hash drift -> MUST block
+  restoreClean();
+  fs.writeFileSync(repairedPaths.repairScriptPath, `${cleanScriptText}# sneaky edit\n`, 'utf8');
+  const rDriftScript = await runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(rDriftScript.status, 1);
+  assert.ok(
+    JSON.parse(rDriftScript.stdout).errors.some((e) => e.code === 'repaired_script_hash_mismatch'),
+    `expected repaired_script_hash_mismatch, got ${rDriftScript.stdout}`,
+  );
+
+  // 6. Missing repair-log.md -> MUST block
+  restoreClean();
+  fs.unlinkSync(repairedPaths.repairLogPath);
+  const rMissingLog = await runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(rMissingLog.status, 1);
+  assert.ok(
+    JSON.parse(rMissingLog.stdout).errors.some((e) => e.code === 'repaired_log_missing'),
+    `expected repaired_log_missing, got ${rMissingLog.stdout}`,
+  );
+
+  // 7. Repair log hash drift -> MUST block
+  restoreClean();
+  fs.writeFileSync(repairedPaths.repairLogPath, `${cleanLogText}\n- Edited after ingest\n`, 'utf8');
+  const rDriftLog = await runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(rDriftLog.status, 1);
+  assert.ok(
+    JSON.parse(rDriftLog.stdout).errors.some((e) => e.code === 'repaired_log_hash_mismatch'),
+    `expected repaired_log_hash_mismatch, got ${rDriftLog.stdout}`,
+  );
+
+  // 8. Repaired working file hash drift -> MUST block
+  restoreClean();
+  fs.writeFileSync(repairedPaths.workingCleanPath, `${cleanWorkingText}\n`, 'utf8');
+  const rDriftWorking = await runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(rDriftWorking.status, 1);
+  assert.ok(
+    JSON.parse(rDriftWorking.stdout).errors.some((e) => e.code === 'repaired_working_file_hash_mismatch'),
+    `expected repaired_working_file_hash_mismatch, got ${rDriftWorking.stdout}`,
+  );
+
+  // 9. Hand-edited & re-stamped source-index.json dropping repair_log from analysis_artifacts -> MUST block
+  restoreClean();
+  const droppedLogDoc = JSON.parse(cleanIdxText);
+  const rawEntry1 = droppedLogDoc.sources.find((s) => s.source_id === 'nps-open-q2');
+  rawEntry1.audit_layer.analysis_artifacts = rawEntry1.audit_layer.analysis_artifacts.filter((a) => a.role !== 'repair_log');
+  droppedLogDoc.index_sha256 = null;
+  fs.writeFileSync(idxPath, `${JSON.stringify(droppedLogDoc, null, 2)}\n`, 'utf8');
+  assert.equal((await runFactCheck(['ledger', 'stamp', idxPath])).status, 0);
+  const rDroppedLog = await runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(rDroppedLog.status, 1);
+  assert.ok(
+    JSON.parse(rDroppedLog.stdout).errors.some((e) => e.code === 'repaired_log_missing'),
+    `expected repaired_log_missing when artifact dropped, got ${rDroppedLog.stdout}`,
+  );
+
+  // 10. Hand-edited & re-stamped source-index.json marking repaired raw source as excluded -> MUST block
+  restoreClean();
+  const excludedDoc = JSON.parse(cleanIdxText);
+  excludedDoc.sources = excludedDoc.sources.filter((s) => s.audit_layer?.mode !== 'verified_analysis');
+  const rawEntry2 = excludedDoc.sources.find((s) => s.source_id === 'nps-open-q2');
+  rawEntry2.origin.sha256 = null;
+  delete rawEntry2.origin.bytes;
+  rawEntry2.coverage.status = 'excluded';
+  rawEntry2.coverage.reason = '错把脏原件标为 excluded';
+  rawEntry2.coverage.impact_if_incomplete = '破坏回源血统';
+  excludedDoc.index_sha256 = null;
+  fs.writeFileSync(idxPath, `${JSON.stringify(excludedDoc, null, 2)}\n`, 'utf8');
+  assert.equal((await runFactCheck(['ledger', 'stamp', idxPath])).status, 0);
+  const rExcludedRaw = await runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(rExcludedRaw.status, 1);
+  assert.ok(
+    JSON.parse(rExcludedRaw.stdout).errors.some((e) => e.code === 'repaired_origin_skipped_coverage'),
+    `expected repaired_origin_skipped_coverage, got ${rExcludedRaw.stdout}`,
+  );
+
+  // 11. Separate excluded source entry pointing to the same dirty raw file -> MUST block
+  restoreClean();
+  const dupExcludedDoc = JSON.parse(cleanIdxText);
+  dupExcludedDoc.sources.push({
+    source_id: 'dirty-raw-excluded-copy',
+    origin: { path: 'raw/nps_open_dirty.csv', sha256: null },
+    kind: 'corpus',
+    provenance: 'source',
+    audit_layer: { mode: 'normalized_corpus', path: null, sha256: null, derived_from_sha256: null, snapshot_sha256: null, method: 'excluded', anchor_marks: null },
+    coverage: { status: 'excluded', read_scope: null, reason: '脏数据已另存清洗稿', impact_if_incomplete: '原件被排除', counts: null },
+  });
+  dupExcludedDoc.index_sha256 = null;
+  fs.writeFileSync(idxPath, `${JSON.stringify(dupExcludedDoc, null, 2)}\n`, 'utf8');
+  assert.equal((await runFactCheck(['ledger', 'stamp', idxPath])).status, 0);
+  const rDupExcluded = await runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(rDupExcluded.status, 1);
+  assert.ok(
+    JSON.parse(rDupExcluded.stdout).errors.some((e) => e.code === 'repaired_origin_marked_excluded'),
+    `expected repaired_origin_marked_excluded, got ${rDupExcluded.stdout}`,
+  );
+
+  // 12. Repaired source downgraded to unverified_summary -> MUST block
+  restoreClean();
+  const badProvDoc = JSON.parse(cleanIdxText);
+  badProvDoc.sources = badProvDoc.sources.filter((s) => s.audit_layer?.mode !== 'verified_analysis');
+  badProvDoc.sources.find((s) => s.source_id === 'nps-open-q2').provenance = 'unverified_summary';
+  badProvDoc.index_sha256 = null;
+  fs.writeFileSync(idxPath, `${JSON.stringify(badProvDoc, null, 2)}\n`, 'utf8');
+  assert.equal((await runFactCheck(['ledger', 'stamp', idxPath])).status, 0);
+  const rBadProv = await runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(rBadProv.status, 1);
+  assert.ok(
+    JSON.parse(rBadProv.stdout).errors.some((e) => e.code === 'repaired_origin_invalid_provenance'),
+    `expected repaired_origin_invalid_provenance, got ${rBadProv.stdout}`,
+  );
+
+  // 13. Repaired source marked unread -> MUST block
+  restoreClean();
+  const unreadDoc = JSON.parse(cleanIdxText);
+  unreadDoc.sources = unreadDoc.sources.filter((s) => s.audit_layer?.mode !== 'verified_analysis');
+  const rawEntry3 = unreadDoc.sources.find((s) => s.source_id === 'nps-open-q2');
+  rawEntry3.origin.sha256 = null;
+  delete rawEntry3.origin.bytes;
+  rawEntry3.coverage.status = 'unread';
+  rawEntry3.coverage.reason = '错把脏原件标为 unread';
+  rawEntry3.coverage.impact_if_incomplete = '破坏回源血统';
+  unreadDoc.index_sha256 = null;
+  fs.writeFileSync(idxPath, `${JSON.stringify(unreadDoc, null, 2)}\n`, 'utf8');
+  assert.equal((await runFactCheck(['ledger', 'stamp', idxPath])).status, 0);
+  const rUnreadRaw = await runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(rUnreadRaw.status, 1);
+  assert.ok(
+    JSON.parse(rUnreadRaw.stdout).errors.some((e) => e.code === 'repaired_origin_skipped_coverage'),
+    `expected repaired_origin_skipped_coverage for unread, got ${rUnreadRaw.stdout}`,
+  );
+
+  // 14. Empty repair-log.md even if hash matches -> MUST block repaired_log_empty
+  restoreClean();
+  fs.writeFileSync(repairedPaths.repairLogPath, '   \n', 'utf8');
+  const { createHash } = await import('node:crypto');
+  const emptyLogSha = createHash('sha256').update(fs.readFileSync(repairedPaths.repairLogPath)).digest('hex');
+  const emptyLogDoc = JSON.parse(cleanIdxText);
+  emptyLogDoc.sources = emptyLogDoc.sources.filter((s) => s.audit_layer?.mode !== 'verified_analysis');
+  emptyLogDoc.sources.find((s) => s.source_id === 'nps-open-q2')
+    .audit_layer.analysis_artifacts.find((a) => a.role === 'repair_log').sha256 = emptyLogSha;
+  emptyLogDoc.index_sha256 = null;
+  fs.writeFileSync(idxPath, `${JSON.stringify(emptyLogDoc, null, 2)}\n`, 'utf8');
+  assert.equal((await runFactCheck(['ledger', 'stamp', idxPath])).status, 0);
+  const rEmptyLog = await runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(rEmptyLog.status, 1);
+  assert.ok(
+    JSON.parse(rEmptyLog.stdout).errors.some((e) => e.code === 'repaired_log_empty'),
+    `expected repaired_log_empty, got ${rEmptyLog.stdout}`,
+  );
+});
+
+// ---------------------------------------------------------------------------
+// Slice 7: render & check analysis-dataset.jsonl priority + legacy coded-corpus.jsonl compatibility
+// ---------------------------------------------------------------------------
+
+test('quali render and check prioritize immutable analysis-dataset.jsonl (registering analysis_dataset artifact), block mutated origin columns, and keep legacy coded-corpus.jsonl transparent compatibility', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-dataset-render-check-'));
+  t.after(() => rmDir(dir));
+
+  // Verify render --help reflects analysis-dataset.jsonl & coded-corpus.jsonl
+  const renderHelp = await runCli(['render', '--help']);
+  assert.equal(renderHelp.status, 0);
+  assert.match(renderHelp.stdout, /analysis-dataset\.jsonl/, 'render --help must document analysis-dataset.jsonl');
+  assert.match(renderHelp.stdout, /coded-corpus\.jsonl/, 'render --help must mention coded-corpus.jsonl compatibility');
+
+  // Case A: Canonical analysis-dataset.jsonl run
+  const dirA = path.join(dir, 'canonical');
+  const { runDir: runA } = await createInductiveRun(dirA);
+  const corpusA = fs.readFileSync(path.join(runA, 'normalized-corpus.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+  const analysisDatasetA = corpusA.map((rec, i) => ({
+    ...rec,
+    code: i < 3 ? '续费通知与价格透明' : '移动端离线与同步稳定',
+    sentiment: i === 2 ? 'positive' : 'negative',
+    friction_tags: i < 3 ? ['续费提醒'] : ['离线冲突', '草稿丢失'],
+  }));
+  const datasetPathA = path.join(runA, 'analysis-dataset.jsonl');
+  fs.writeFileSync(datasetPathA, analysisDatasetA.map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf8');
+
+  // Also drop a legacy coded-corpus.jsonl alongside to prove analysis-dataset.jsonl takes priority
+  fs.writeFileSync(
+    path.join(runA, 'coded-corpus.jsonl'),
+    corpusA.map((rec) => JSON.stringify({ record_id: rec.record_id, code: 'legacy' })).join('\n') + '\n',
+    'utf8',
+  );
+
+  const renA = await runCli(['render', runA]);
+  assert.equal(renA.status, 0, `render with analysis-dataset.jsonl failed:\n${renA.stderr}\n${renA.stdout}`);
+  const renAJson = JSON.parse(renA.stdout);
+  assert.equal(renAJson.dataset_snapshot?.kind, 'analysis-dataset');
+  assert.equal(renAJson.dataset_snapshot?.row_count, 5);
+  assert.ok(renAJson.dataset_snapshot?.semantic_columns?.some((c) => c.name === 'friction_tags' && c.kind === 'multi'));
+
+  const chkA = await runCli(['check', runA, '--strict-files']);
+  assert.equal(chkA.status, 0, `check with analysis-dataset.jsonl failed:\n${chkA.stdout}\n${chkA.stderr}`);
+  const chkAJson = JSON.parse(chkA.stdout);
+  assert.equal(chkAJson.valid, true);
+  assert.equal(chkAJson.dataset_snapshot?.kind, 'analysis-dataset');
+  const manifestA = JSON.parse(fs.readFileSync(path.join(runA, 'verified-analysis.json'), 'utf8'));
+  const dsArtA = manifestA.analysis_artifacts.find((a) => a.role === 'analysis_dataset');
+  assert.ok(dsArtA && dsArtA.path === 'analysis-dataset.jsonl', `verified-analysis.json must register analysis_dataset artifact: ${JSON.stringify(manifestA.analysis_artifacts)}`);
+
+  // Negative: Mutating an origin column inside analysis-dataset.jsonl MUST fail both render and check
+  const mutatedA = structuredClone(analysisDatasetA);
+  mutatedA[0].text = '篡改过的原音';
+  fs.writeFileSync(datasetPathA, mutatedA.map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf8');
+
+  const renMut = await runCli(['render', runA]);
+  assert.equal(renMut.status, 1, 'render must reject analysis-dataset.jsonl with mutated origin column');
+  assert.match(renMut.stderr, /不可变|不一致|text/i);
+
+  const chkMut = await runCli(['check', runA, '--no-register-handoff']);
+  assert.equal(chkMut.status, 1, 'check must reject analysis-dataset.jsonl with mutated origin column');
+  assert.ok(
+    JSON.parse(chkMut.stdout).errors.some((e) => e.code === 'analysis_dataset_origin_mutated'),
+    `expected analysis_dataset_origin_mutated, got ${chkMut.stdout}`,
+  );
+
+  // Negative: Unknown record_id in analysis-dataset.jsonl MUST fail check
+  const unknownIdA = structuredClone(analysisDatasetA);
+  unknownIdA.push({ ...analysisDatasetA[0], record_id: 'nps-open-q2__INVENTED' });
+  fs.writeFileSync(datasetPathA, unknownIdA.map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf8');
+  const chkUnknown = await runCli(['check', runA, '--no-register-handoff']);
+  assert.equal(chkUnknown.status, 1);
+  assert.ok(
+    JSON.parse(chkUnknown.stdout).errors.some((e) => e.code === 'analysis_dataset_unknown_record_id'),
+    `expected analysis_dataset_unknown_record_id, got ${chkUnknown.stdout}`,
+  );
+
+  // Case B: Legacy coded-corpus.jsonl only (no analysis-dataset.jsonl) remains 100% compatible
+  const dirB = path.join(dir, 'legacy');
+  const { runDir: runB } = await createInductiveRun(dirB);
+  const corpusB = fs.readFileSync(path.join(runB, 'normalized-corpus.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+  fs.writeFileSync(
+    path.join(runB, 'coded-corpus.jsonl'),
+    corpusB.map((rec, i) => JSON.stringify({ record_id: rec.record_id, code: i < 3 ? '续费通知与价格透明' : '移动端离线与同步稳定' })).join('\n') + '\n',
+    'utf8',
+  );
+
+  const renB = await runCli(['render', runB]);
+  assert.equal(renB.status, 0, `render with legacy coded-corpus.jsonl failed: ${renB.stderr}`);
+  assert.equal(JSON.parse(renB.stdout).dataset_snapshot?.kind, 'coded-corpus');
+
+  const chkB = await runCli(['check', runB, '--strict-files']);
+  assert.equal(chkB.status, 0, `check with legacy coded-corpus.jsonl failed:\n${chkB.stdout}\n${chkB.stderr}`);
+  const chkBJson = JSON.parse(chkB.stdout);
+  assert.equal(chkBJson.valid, true);
+  assert.equal(chkBJson.dataset_snapshot?.kind, 'coded-corpus');
+  const manifestB = JSON.parse(fs.readFileSync(path.join(runB, 'verified-analysis.json'), 'utf8'));
+  const dsArtB = manifestB.analysis_artifacts.find((a) => a.role === 'coded_corpus');
+  assert.ok(dsArtB && dsArtB.path === 'coded-corpus.jsonl', 'legacy coded-corpus.jsonl must continue registering coded_corpus artifact');
 });
 
 
