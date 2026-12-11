@@ -13,19 +13,31 @@
  * - 经 planners-fact-check/scripts/fact-check.mjs ledger register-batch + stamp 批量写出并校验 source-index.json；
  * - 对 unread / excluded 来源严格跳过读盘与语料发射，明确分离 read_scope 与 gap_scope。
  */
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { cliFail, isBlank, parseStrictArgs, strFlag } from './cli-args.mjs';
-import { invokeFactCheck, resolveFactCheckCli } from './fact-check-client.mjs';
+import { resolveFactCheckCli } from './fact-check-client.mjs';
+import { sha256 } from './json-hash.mjs';
+import { runIngestFromQuantiAnalysis } from './quanti-ingest.mjs';
 import {
   buildRepairedAuditArtifacts,
   formatRepairedAuditMethod,
   REPAIR_ANCHOR_KINDS,
   resolveRepairedFromSpec,
+  safeRealpath,
+  toPosixRelative,
 } from './repaired-lineage.mjs';
+import {
+  SAFE_SOURCE_ID_RE,
+  cleanOptionalStr,
+  getByPath,
+  isSkippedCoverage,
+  isValidSourceId,
+  parseNumericValue,
+  runFactCheckLedger,
+} from './shared-utils.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const READ_EXCEL_PY = path.join(HERE, 'read_excel.py');
@@ -33,15 +45,27 @@ const READ_EXCEL_PY = path.join(HERE, 'read_excel.py');
 export const VALID_PROVENANCE = new Set(['source', 'unverified_summary']);
 export const VALID_COVERAGE = new Set(['full', 'partial', 'sampled', 'excluded', 'unread']);
 export const VALID_IDENTITY_STATUS = new Set(['verified', 'inferred', 'unknown']);
-export const SAFE_SOURCE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+export { SAFE_SOURCE_ID_RE, isValidSourceId, parseNumericValue };
 
 export const INGEST_HELP = `用法：
   node quali.mjs ingest <corpus-config.json> <output-dir> [选项]
+  node quali.mjs ingest --from-quanti-analysis <quanti-run-dir> <output-dir> [选项]
   node quali.mjs ingest --help
 
 将 CSV / TSV / JSON / JSONL / Excel(.xlsx/.xls) 原始语料按逻辑记录规范化为
 normalized-corpus.jsonl（稳定 record_id 与文件级 source_id 分离），并经
 planners-fact-check 批量写入与盖章 source-index.json（source-index/3.0.0）。
+
+反向承接上游定量分析（Quanti -> Quali / 往返钻取）：
+  --from-quanti-analysis <quanti-run-dir>   从上游定量运行目录的 verified-analysis.json 反向入箱（别名 --quanti-run）
+  --text-field <col>                        定性文本列名（未指定时默认回退 text 列；无文本列或全空则报错阻断）
+  --group-field <col>                       可选：映射至 group 字段的定量/衍生列名（用于 profile/sample/search 切片）
+  --actor-field <col>                       可选：映射至 actor_identity 字段的列名
+  --role <evidence_role>                    可选：映射至 evidence_role 字段的证据角色
+  --identity-status <verified|inferred|unknown>  可选：说话者身份置信等级（默认保留上游值或 unknown）
+  --where <col=val1,val2>                   可选：声明式子集切片过滤（可重复传入；多参数间 AND、单参数逗号间 OR）；
+                                            只要排除任意记录即自动将覆盖态锁为 partial 并写入精确 matched/total 盲区（禁止用 --read-scope/--gap-scope 覆盖），
+                                            若主动使用或随底表透传任意上游 exploratory_columns 则自动写入 exploratory_upstream_segment 盲区
 
 脏数据修复溯源（可选 repaired_from）：
   单条数据集配置可声明：
@@ -54,38 +78,13 @@ planners-fact-check 批量写入与盖章 source-index.json（source-index/3.0.0
   导入已带稳定 record_id 的上游 analysis-dataset.jsonl（或设置 preserve_record_id: true）时原样保留既有 record_id，不重新生成。
 
 选项：
-  --provenance <source|unverified_summary>  缺省来源等级（数据集未逐条声明时生效；绝不静默默认 source）
+  --provenance <source|unverified_summary>  缺省来源等级（原始入库允许 source|unverified_summary；--from-quanti-analysis 自动继承上游最差兜底上限，严禁洗白）
   --read-scope <str>                        缺省已读范围（partial/sampled 数据集未在配置中逐条声明时生效）
   --gap-scope <str>                         缺省未读缺口范围（写入 blind_spots[].gap_scope，与 --read-scope 严格分离）
   --reason <str>                            缺省未读全/未读/排除原因
   --impact <str>                            缺省信息不全影响说明
   --strict-files                            校验来源台账时缺失源文件视为硬错误
 `;
-
-export function isValidSourceId(id) {
-  return typeof id === 'string' && SAFE_SOURCE_ID_RE.test(id) && !id.includes('..');
-}
-
-function isSkippedCoverage(status) {
-  return status === 'unread' || status === 'excluded';
-}
-
-function safeRealpath(p) {
-  try {
-    return fs.realpathSync(p);
-  } catch {
-    return p;
-  }
-}
-
-function toPosixRelative(fromDir, toAbs) {
-  const rel = path.relative(safeRealpath(fromDir), safeRealpath(toAbs)).split(path.sep).join('/');
-  return rel || '.';
-}
-
-function sha256Buffer(buf) {
-  return crypto.createHash('sha256').update(buf).digest('hex');
-}
 
 /**
  * RFC-4180 分隔文本解析：支持引号内嵌换行、双引号转义与 UTF-8 BOM；
@@ -289,14 +288,6 @@ function readExcelWorkbook(sourcePath, dataset) {
   return { expanded, sheetCount: sheets.length };
 }
 
-function getByPath(record, key) {
-  if (!key) return undefined;
-  if (record && typeof record === 'object' && Object.prototype.hasOwnProperty.call(record, key)) {
-    return record[key];
-  }
-  return String(key).split('.').reduce((value, part) => value?.[part], record);
-}
-
 /**
  * 将记录级定位段规整为不含 `:`、`/`、`..` 与空白的稳定标识片段。
  */
@@ -309,26 +300,6 @@ export function cleanRecordPart(value) {
     .replace(/-+/g, '-')
     .replace(/^-+|-+$/g, '');
   return cleaned || 'item';
-}
-
-export function parseNumericValue(raw) {
-  if (raw === undefined || raw === null || raw === '') return null;
-  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null;
-  const text = String(raw).trim().replace(/[,，\s]/g, '');
-  if (!text) return null;
-  const magMatch = text.match(/^([+-]?\d+(?:\.\d+)?)(亿|万|千|w|k)$/i);
-  if (magMatch) {
-    const base = Number.parseFloat(magMatch[1]);
-    const unit = magMatch[2].toLowerCase();
-    const mult = unit === '亿' ? 1e8 : (unit === '万' || unit === 'w') ? 1e4 : (unit === '千' || unit === 'k') ? 1e3 : 1;
-    const val = base * mult;
-    return Number.isFinite(val) ? val : null;
-  }
-  if (/^[+-]?\d+(?:\.\d+)?$/.test(text)) {
-    const val = Number.parseFloat(text);
-    return Number.isFinite(val) ? val : null;
-  }
-  return null;
 }
 
 function parseEngagement(record, engagementField) {
@@ -348,12 +319,6 @@ function parseEngagement(record, engagementField) {
   return parseNumericValue(getByPath(record, engagementField));
 }
 
-function cleanOptionalStr(val) {
-  if (val === undefined || val === null) return null;
-  const s = String(val).trim();
-  return s === '' ? null : s;
-}
-
 function findDeclaredBlindSpot(declaredBlindSpots, { sourceId, originPath, absPath, configDir, cwd }) {
   const matchesPath = (candidate) => Boolean(candidate) && (
     path.resolve(configDir, String(candidate)) === absPath
@@ -369,24 +334,36 @@ function findDeclaredBlindSpot(declaredBlindSpots, { sourceId, originPath, absPa
   ));
 }
 
-async function runFactCheckLedger(factCheckCli, args, { input = undefined } = {}) {
-  const res = await invokeFactCheck(['ledger', ...args], {
-    cliPath: factCheckCli,
-    stdin: input,
-  });
-  if (res.status !== 0) {
-    const detail = (res.stderr || res.stdout || '').trim();
-    cliFail(`planners-fact-check ledger ${args[0]} 失败：${detail}`, 1);
-  }
-  return res.stdout;
-}
-
 export async function runIngestCommand(argv) {
   const parsed = parseStrictArgs(argv, {
     booleans: ['--strict-files'],
-    values: ['--provenance', '--read-scope', '--gap-scope', '--reason', '--impact'],
+    values: [
+      '--provenance', '--read-scope', '--gap-scope', '--reason', '--impact',
+      '--from-quanti-analysis', '--text-field', '--group-field', '--actor-field', '--role', '--identity-status',
+    ],
+    multiValues: ['--where'],
+    aliases: {
+      '--quanti-run': '--from-quanti-analysis',
+    },
   });
   if (parsed.help) return { code: 0, stdout: INGEST_HELP.trimEnd() };
+
+  const quantiRunArg = strFlag(parsed.flags, '--from-quanti-analysis');
+  if (quantiRunArg !== undefined) {
+    if (parsed.positionals.length !== 1) {
+      cliFail('用法：node quali.mjs ingest --from-quanti-analysis <quanti-run-dir> <output-dir> [--text-field <col>] [--where <col=v1,v2>] [--group-field <col>] [--actor-field <col>] [--role <evidence_role>] [--identity-status <verified|inferred|unknown>]');
+    }
+    return runIngestFromQuantiAnalysis(parsed, {
+      quantiRunArg,
+      outputDirArg: parsed.positionals[0],
+    });
+  }
+
+  const quantiOnlyFlags = ['--text-field', '--group-field', '--actor-field', '--role', '--identity-status', '--where']
+    .filter((f) => parsed.flags[f] !== undefined);
+  if (quantiOnlyFlags.length > 0) {
+    cliFail(`选项 ${quantiOnlyFlags.join(', ')} 仅可配合 --from-quanti-analysis / --quanti-run 使用`);
+  }
 
   const [configPathArg, outputDirArg] = parsed.positionals;
   if (!configPathArg || !outputDirArg) {
@@ -847,7 +824,7 @@ export async function runIngestCommand(argv) {
     ? `${normalized.map((item) => JSON.stringify(item)).join('\n')}\n`
     : '';
   fs.writeFileSync(corpusFile, corpusContent, 'utf8');
-  const corpusSha256 = sha256Buffer(Buffer.from(corpusContent, 'utf8'));
+  const corpusSha256 = sha256(Buffer.from(corpusContent, 'utf8'));
 
   const factCheckCli = resolveFactCheckCli();
   const indexPath = path.join(outputDir, 'source-index.json');

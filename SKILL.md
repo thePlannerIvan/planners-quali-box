@@ -23,10 +23,10 @@ description: 定性分析工具箱，面向社媒评论、访谈、开放题与�
 
 | 命令 | 用途与输入 | 调用时机（Seam） | 结果消费 |
 |---|---|---|---|
-| `node "<Q>/scripts/quali.mjs" ingest <corpus-config.json> <out-dir>` | 规范化 CSV/TSV/JSON/JSONL/Excel，生成稳定 `record_id` 语料与`来源台账（Source Index）`（支持 `repaired_from` `修复溯源（Repaired Lineage）`与上游底表主键继承） | 步骤 2 入库建台账 | 消费 `normalized-corpus.jsonl` 与 `source-index.json`（自动跳过 `unread`/`excluded` 读盘） |
+| `node "<Q>/scripts/quali.mjs" ingest <corpus-config.json \| --from-quanti-analysis <quanti-dir>> <out-dir>` | 规范化 CSV/TSV/JSON/JSONL/Excel（支持 `repaired_from` `修复溯源（Repaired Lineage）`），或反向承接上游定量`分析底表`并按 `--where` 声明式切片入库，生成稳定 `record_id` 语料与`来源台账（Source Index）` | 步骤 2 入库建台账 | 消费 `normalized-corpus.jsonl` 与 `source-index.json`（自动跳过 `unread`/`excluded`，切片自动锁 `partial` 与盲区） |
 | `node "<Q>/scripts/quali.mjs" corpus <profile\|sample\|search\|group\|prepack\|expand\|aggregate> ...` | 语料体检、抽样、检索、归组、`prepack` 预打包粗聚类、`expand` 100% 展开回写不可变`分析底表（Analysis Dataset）`与多维语义聚合 | 步骤 2–3 校准、编码与汇总 | `prepack/expand` 产出 `cluster-audit.md` 与 `analysis-dataset.jsonl`；`aggregate` 确定性生成 `metrics-ledger.json` |
-| `node "<Q>/scripts/quali.mjs" render <run-dir>` | 消费 `report-spec.json` 与三份核心清单，同步编译全展开 `report.md` 与瑞士纸白渐进折叠 `report.html` | 步骤 4 编译或返修重编 | 产出双格式成稿、`方法专用结构图`与左侧轻量目录（正文仅留短代号，定位符与全量附表入折叠区） |
-| `node "<Q>/scripts/quali.mjs" check <run-dir>` | 统一`门禁（Gate）`：来源与 `repaired_from` 溯源、底表原始列不可变、逐字回溯、独立来源、反证、绑定指标与反向全量数字扫描及双格式同源闭环 | 步骤 4 编译后、交付前 | 退出码 `0` 方可交付，并自动登记`可继承的分析结果（verified_analysis）` |
+| `node "<Q>/scripts/quali.mjs" render <run-dir>` | 消费 `report-spec.json` 与三份核心清单，同步编译全展开 `report.md` 与瑞士纸白渐进折叠 `report.html` | 步骤 4 编译或返修重编 | 产出双格式成稿、`方法专用结构图`与左侧轻量目录（正文仅留短代号，定位符、全量附表与上游定量指标溯源入折叠区） |
+| `node "<Q>/scripts/quali.mjs" check <run-dir>` | 统一`门禁（Gate）`：来源与 `repaired_from` 溯源、底表原始列不可变、逐字回溯、独立来源、反证、绑定指标与 `upstream_metric_refs` 隔离核验、反向全量数字扫描及双格式同源闭环 | 步骤 4 编译后、交付前 | 退出码 `0` 方可交付，并自动登记`可继承的分析结果（verified_analysis）` |
 | `node "<Q>/scripts/quali.mjs" visual-smoke <report.html> [out-dir]` | 单次无头 Chromium 验 1440×900 纸白首屏、左侧轻目录、`<details>` 折展、水印零重叠、方法主图、390px 移动端、打印 PDF 与零控制台错误 | 步骤 4 `check` 通过后 | 消费 `report-review.json` 与截图做目检，发现异常即修源重编 |
 
 ## 执行路线（Playbook）
@@ -34,6 +34,7 @@ description: 定性分析工具箱，面向社媒评论、访谈、开放题与�
 ### 入口分流与中途重入（Mid-stream resumption）
 
 - **从原始材料起步** → 执行步骤 1（轻量`数据体检`与纯对话`方案确认（Plan Sign-off）`），获真实确认后再推进后续步骤。
+- **承接上游 `planners-quanti-box` 已验证分析（`Quanti → Quali` 解释性深挖或往返钻取）** → 先在步骤 1 对齐目标分群与主方法，步骤 2 改以 `quali.mjs ingest --from-quanti-analysis <quanti-dir> <out-dir>`（按需配 `--where` 切片）原样继承 `record_id`、定量衍生列与盲区，成稿引用定量基准数字时声明 `upstream_metric_refs`（契约见 [references/06-script-routing.md](references/06-script-routing.md) 与 [references/stages.md](references/stages.md)）。
 - **已有规范化语料或`分析底表（Analysis Dataset）`（`analysis-dataset.jsonl`）** → 跳过重复入库，直接从 `corpus` 检索/编码/聚合或步骤 3 续接。
 - **已有 `report-spec.json` 需增改，或交付后收到外部 `open-artifact` `网页批注（Artifact Annotation）`** → 回写 `report-spec.json`（或上游清单），重跑 `render` → `check` → `visual-smoke`，保持 MD 与 HTML 绝对同源。
 
@@ -68,5 +69,5 @@ description: 定性分析工具箱，面向社媒评论、访谈、开放题与�
 | **品牌关系**（关系演变时间轴与非评分 BRQ 六构面剖面） | 第一人称经历或纵向事件；逐构面定性且无综合总分，缺历史限定为信号 | [references/09-brand-relationship.md](references/09-brand-relationship.md) |
 | **品牌社群**（成员互链结构与三标志验证） | 成员—成员回复链与互动语境；平铺好评限定为早期信号或共同偏好 | [references/10-brand-community.md](references/10-brand-community.md) |
 | 完整分阶段细则与四段式`聚类审计编码` | 查阅早停边界、`<=300` vs `>300` 分流与 30–50 行复核、9 项逆向审计与批注返修 | [references/stages.md](references/stages.md) |
-| 辅助镜头、跨箱交接、线上伦理与权威来源 | 按需加载至多 2 个辅助镜头、`分析底表`交接定量箱及网络研究伦理规范 | [11-auxiliary-lenses.md](references/11-auxiliary-lenses.md) · [12-netnographic-conduct.md](references/12-netnographic-conduct.md) · [13-method-sources.md](references/13-method-sources.md) |
-| `repaired_from`、底表契约与观察性短题视觉规范 | 详查脏数据`修复溯源`配置、多维底表与 `prepack/expand` 路由、纸白简报与观察性写法 | [references/06-script-routing.md](references/06-script-routing.md) · [assets/report-style-guide.md](assets/report-style-guide.md) |
+| 辅助镜头、双向跨箱交接、线上伦理与权威来源 | 按需加载至多 2 个辅助镜头、`Quali ⇄ Quanti` 双向`分析底表`交接及网络研究伦理规范 | [11-auxiliary-lenses.md](references/11-auxiliary-lenses.md) · [12-netnographic-conduct.md](references/12-netnographic-conduct.md) · [13-method-sources.md](references/13-method-sources.md) |
+| `repaired_from`、定量反向入箱、底表与视觉规范 | 详查`修复溯源`、`--from-quanti-analysis`/`--where` 与 `upstream_metric_refs` 契约、`prepack/expand` 路由及观察性短题写法 | [references/06-script-routing.md](references/06-script-routing.md) · [assets/report-style-guide.md](assets/report-style-guide.md) |

@@ -11,7 +11,9 @@
  *  6. scripts/test_no_review_surface.mjs（无内嵌审阅缝/静态确认表单/web storage 守卫）
  *  7. scripts/lib/planners-modules.test.mjs（公共底座只读解析适配器）
  *  8. scripts/test_fact_check_esm_and_excel.mjs（ESM 直调 / CLI 回退等价 + 单表 Excel + 语料正则外提）
- *  9. scripts/test_quali_properties.mjs（零依赖种子性质测试：原音溯源/极性反转、单遍防注入、CSV 往返、双格式确定性防篡改）
+ *  9. scripts/test_quali_properties.mjs（零依赖种子性质测试：原音溯源/极性反转、单遍防注入、CSV 往返、双格式确定性防篡改、定量反向入箱切片）
+ * 10. scripts/test_quali_from_quanti_ingest.mjs（Wave 2 #01：--from-quanti-analysis 反向入箱、--where 切片盲区、exploratory_columns 透传、往返钻取与防洗白守卫）
+ * 11. scripts/test_upstream_quanti_metrics.mjs（Wave 2 #02 上游定量基准指标对称引证：quanti-metrics、SHA-256 防篡改、防洗白、隔离性质与 Chromium visual-smoke）
  *
  * 用法：
  *   node evals/run.mjs
@@ -60,9 +62,41 @@ function runCheckStaticDocs() {
   assert.match(skillText, /渐进折叠（Progressive Disclosure）/, 'SKILL.md must align with GLOSSARY term 渐进折叠（Progressive Disclosure）');
   assert.match(skillText, /prepack\\?\|expand/, 'SKILL.md Tools corpus row must include prepack and expand');
   assert.match(skillText, /repaired_from/, 'SKILL.md must include Context Pointer for repaired_from');
+  assert.match(skillText, /--from-quanti-analysis/, 'SKILL.md must expose --from-quanti-analysis reverse handoff');
+  assert.match(skillText, /--where/, 'SKILL.md must expose declarative --where slicing');
+  assert.match(skillText, /upstream_metric_refs/, 'SKILL.md must expose upstream_metric_refs citation pointer');
   assert.doesNotMatch(skillText, /confirmation_status/, 'SKILL.md must not revive confirmation_status state machine');
   assert.doesNotMatch(skillText, /report-data\.json|validate_evidence\.mjs|assets\/methods\//, 'SKILL.md must not reference retired legacy scaffolding');
   assert.doesNotMatch(skillText, /编码语料（coded-corpus）|coded-corpus\.jsonl/, 'SKILL.md must use 分析底表（Analysis Dataset） rather than retired primary coded-corpus wording');
+
+  // Wave 2 reverse handoff & metric citation contracts in reference docs
+  const routingMd = fs.readFileSync(path.join(ROOT, 'references', '06-script-routing.md'), 'utf8');
+  for (const [rx, label] of [
+    [/--from-quanti-analysis/, '--from-quanti-analysis flag'],
+    [/--quanti-run/, '--quanti-run alias'],
+    [/--where/, '--where slicing contract'],
+    [/exploratory_columns/, 'exploratory_columns inspection'],
+    [/exploratory_upstream_segment/, 'exploratory_upstream_segment blind spot'],
+    [/read_scope/, 'slice read_scope'],
+    [/gap_scope/, 'slice gap_scope'],
+    [/raw_meta/, 'raw_meta preservation'],
+    [/upstream_metric_refs/, 'upstream_metric_refs citation'],
+    [/unregistered_report_number/, 'strict prose whitelist isolation'],
+    [/data-fold="upstream-metrics"/, 'HTML upstream-metrics fold appendix'],
+  ]) {
+    assert.match(routingMd, rx, `references/06-script-routing.md must document ${label}`);
+  }
+
+  const stagesMd = fs.readFileSync(path.join(ROOT, 'references', 'stages.md'), 'utf8');
+  for (const [rx, label] of [
+    [/--from-quanti-analysis/, '--from-quanti-analysis reverse intake'],
+    [/--where/, '--where slicing and partial coverage'],
+    [/exploratory_upstream_segment/, 'exploratory_upstream_segment propagation'],
+    [/upstream_metric_refs/, 'upstream_metric_refs symmetric citation'],
+    [/unregistered_report_number/, 'strict prose whitelist isolation'],
+  ]) {
+    assert.match(stagesMd, rx, `references/stages.md must document ${label}`);
+  }
 
   // Wave 1 Deprecation Sweep anti-regression across active docs (excluding GLOSSARY _Avoid_ notes, CHANGELOG, and docs/)
   const activeDocs = [
@@ -111,7 +145,9 @@ const SUITES = [
   { name: 'no-review-surface', cmd: [process.execPath, path.join(ROOT, 'scripts', 'test_no_review_surface.mjs')] },
   { name: 'planners-modules', cmd: [process.execPath, '--test', path.join(ROOT, 'scripts', 'lib', 'planners-modules.test.mjs')] },
   { name: 'fact-check-esm-and-excel', cmd: [process.execPath, path.join(ROOT, 'scripts', 'test_fact_check_esm_and_excel.mjs')] },
+  { name: 'quali-from-quanti-ingest', cmd: [process.execPath, path.join(ROOT, 'scripts', 'test_quali_from_quanti_ingest.mjs')] },
   { name: 'quali-properties', cmd: [process.execPath, path.join(ROOT, 'scripts', 'test_quali_properties.mjs')] },
+  { name: 'upstream-quanti-metrics', cmd: [process.execPath, path.join(ROOT, 'scripts', 'test_upstream_quanti_metrics.mjs')] },
 ];
 
 runCheckStaticDocs();

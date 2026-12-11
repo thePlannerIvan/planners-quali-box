@@ -40,14 +40,15 @@
 
 ### 前置条件
 
-在用户对话确认分析方案后进入本阶段；若携带已有规范化语料或`分析底表（Analysis Dataset）`中途重入，核对既有 `normalized-corpus.jsonl`、`analysis-dataset.jsonl`（向后兼容存量 `coded-corpus.jsonl`）与 `source-index.json` 的覆盖与缺口即可续接。
+在用户对话确认分析方案后进入本阶段；若承接上游 `planners-quanti-box` 已验证分析开展解释性深挖或往返钻取，在阶段 1 直接改走 `quali.mjs ingest --from-quanti-analysis` 反向入箱；若携带已有规范化语料或`分析底表（Analysis Dataset）`中途重入，核对既有 `normalized-corpus.jsonl`、`analysis-dataset.jsonl`（向后兼容存量 `coded-corpus.jsonl`）与 `source-index.json` 的覆盖与缺口即可续接。
 
 ### 阶段 1：研究设计与入库规范化
 
 1. **明确问题与分层**：定义主问题、辅问题、核心概念、排除范围、预期决策，以及覆盖品牌、角色、时间、互动层级与少数信号的抽样分层。
 2. **运行入库建台账（含脏导出`修复溯源（Repaired Lineage）`）**：编写最小 `corpus-config.json`（见 [references/06-script-routing.md](06-script-routing.md)），执行 `node "<Q>/scripts/quali.mjs" ingest corpus-config.json WORK_DIR`，生成带稳定 `record_id`（与文件级 `source_id` 分离）的 `normalized-corpus.jsonl` 及经 `planners-fact-check` 校验的`来源台账（Source Index）`（`source-index.json`，契约 `source-index/3.0.0`）。
    - 若原始导出存在结构破损，先运行确定性修复脚本产出工作文件与 `repair-log.md`（记录增删行号、去重块映射与逐行还原规则），并在 `corpus-config.json` 中配置 `repaired_from: { path, script, log, summary }`：未改动原件保持在 `origin` 中作为 `source` 并记录原件 SHA-256，绝不标为 `excluded`。
-   - 若承接上游已带 `record_id` 的`分析底表（Analysis Dataset）`，原样继承既有 `record_id` 与全部原始列/上游派生列。
+   - **上游定量反向入箱与声明式切片（`Quanti → Quali` / 往返钻取）**：承接上游 `planners-quanti-box` 运行目录时，改走 `quali.mjs ingest --from-quanti-analysis <quanti-run-dir> WORK_DIR`（支持可重复 `--where` 切片；完整参数、哈希/血统校验与 `exploratory_upstream_segment` 盲区透传规则见 [references/06-script-routing.md](06-script-routing.md) 与 `ingest --help`）。切片自动锁 `partial` 与精确总分母盲区，往返钻取写出全新的不可变 `analysis-dataset.jsonl`，绝不覆写任何前轮快照。
+   - 若通过常规 `corpus-config.json` 承接已带 `record_id` 的`分析底表（Analysis Dataset）`，原样继承既有 `record_id` 与全部原始列/上游派生列。
 3. **登记盲区与处理可读介质**：覆盖状态非 `full` 的来源在 `blind_spots` 中逐条说明缺口区间、原因与潜在影响；遇到 PDF / 扫描件 / 旧版 Office 等二进制格式时先安装并尝试抽取工具（如 `pypdf`、`poppler`），把所用工具写入 `audit_layer.method`，确认无法抽取后再登记盲区并说明已尝试手段。
 4. **锁定证据职责与独立性**：为每条可引用材料分别标注 `actor_identity`、`identity_status` 与明确分配的 `evidence_role`；界定支持、反驳、限制条件及假设降级规则。正式主张默认由至少两条不同发声主体或独立语境的证据共同支撑（同一帖重复评论、转载、模板话术与同一传播链归为单源）。
 5. **前置按证据强度限定结论**：材料条件未达方法完整准入标准时，在设计期即锁定降级诊断层级与名称；线上场域按 [references/12-netnographic-conduct.md](12-netnographic-conduct.md) 登记场域、算法选择、伦理与匿名边界。任务/价值链区分个体链与聚合假设；品牌关系用 `corpus group --by actor` 保留事件时间线；品牌社群用 `corpus group --by thread` 保留成员回复链。
@@ -109,7 +110,7 @@
 3. 每条证据的 `evidence_role` 合法支撑该主张，`identity_status` 如实区分 `verified` / `inferred` / `unknown`。
 4. 主动检查低互动、被过滤或少数样本中的相反解释，并写入 `counter_ids`（确无反例时详写 `counter_search_note`）。
 5. 置信度由覆盖度、独立性、一致性与推断距离综合决定。
-6. 正文出现的全部数字已写入 `metrics-ledger.json`，分子、分母、筛选口径可复算，互斥分区合计等于分母；绑定至 `metric_refs` 与结构图的指标与台账一致。
+6. 正文出现的全部数字均来自 `metrics-ledger.json`（算式与互斥分区可复算）或 `report-spec.json` 的 `upstream_metric_refs` 显式绑定（防 `unregistered_report_number`，契约见 [references/06-script-routing.md](06-script-routing.md)）。
 7. 报告中的「用户确认 / 已批准」全部对应真实用户消息；未确认事项标为工作假设。
 8. **强推断词与因果动词语义扫描**：核查「多数、主流、最大、最重要、真正、唯一、驱动、导致、决定、证明、已验证、最高优先」等越界措辞：缺全集或因果实验证据时，严格改写为观察性动词与范围限定表达（「在已读样本中呈现 / 集中于 / 伴随 / 指向 / 表现为 / 更常见 / 优先试点 / 待验证假设」）。
 9. 方法身份与实际证据强度完全一致；语义审计未通过的主张及时降信、改写为假设或移除。
@@ -120,9 +121,9 @@
 
 ### 阶段 5：编译、门禁与视觉自检
 
-1. **组装纯结构化 `report-spec.json`**：遵循 `contracts/report-spec.schema.json` 与 [assets/report-style-guide.md](../assets/report-style-guide.md) 的观察性短题与`渐进折叠（Progressive Disclosure）`规范：先写结论摘要（1 句短回答、3–5 条单句结论、1–3 条单句建议、整体置信度、一行决策边界与一句话确认范围），再填数据来源、对应主方法的 `method_visual` 字段、`claim_refs`、正文核心绑定的 `metric_refs` 与附录。全字段保持纯文本结构，遵循`正文可读性规范`（正文仅用 `[E01]`、`[E02]` 等干净短代号），正文提炼机制与边界而不与结构图复读。
-2. **执行`单源编译（Single-source render）`**：运行 `node "<Q>/scripts/quali.mjs" render <run-dir>`，一次生成内容同源的 `report.md`（100% 全量展开）与瑞士纸白离线单文件 `report.html`（含纸白首屏、桌面左侧轻量常驻目录、对应主方法的`方法专用结构图`、合并主张卡与 `<details>` 渐进折叠区、`<meta name="artifact-version">` 与防遮挡署名水印）。
-3. **通过`门禁（Gate）`并登记交接**：运行 `node "<Q>/scripts/quali.mjs" check <run-dir>`（源文件就地存在时推荐加 `--strict-files`），一次性校验来源台账与 `repaired_from` 哈希、底表原始列不可变、非 `unverified_summary` 支撑、逐字回溯、独立来源、反证、指标复算（正向核验绑定指标、反向 100% 全扫正文数字且放行四位分子比例）与双格式确定性重编闭环；退出码 `0` 时自动写出 `verified-analysis.json`（优先挂链 `analysis-dataset.jsonl`）并登记至 `source-index.json` 的`可继承的分析结果（verified_analysis）`（上游全为合格来源时签发 `verified_derived`）。如有报错，修正源清单或 `report-spec.json` 后重跑 `render` → `check`。
+1. **组装纯结构化 `report-spec.json`**：遵循 `contracts/report-spec.schema.json` 与 [assets/report-style-guide.md](../assets/report-style-guide.md) 的观察性短题与`渐进折叠（Progressive Disclosure）`规范：先写结论摘要（1 句短回答、3–5 条单句结论、1–3 条单句建议、整体置信度、一行决策边界与一句话确认范围），再填数据来源、对应主方法的 `method_visual` 字段、`claim_refs`、正文核心绑定的 `metric_refs`、按需引用的 `upstream_metric_refs`（格式见 [references/06-script-routing.md](06-script-routing.md)）与附录。全字段保持纯文本结构，遵循`正文可读性规范`（正文仅用 `[E01]`、`[E02]` 等干净短代号），正文提炼机制与边界而不与结构图复读。
+2. **执行`单源编译（Single-source render）`**：运行 `node "<Q>/scripts/quali.mjs" render <run-dir>`，一次生成内容同源的 `report.md`（100% 全量展开）与瑞士纸白离线单文件 `report.html`（含纸白首屏、桌面左侧轻量常驻目录、对应主方法的`方法专用结构图`、合并主张卡与 `<details>` 渐进折叠区、`<meta name="artifact-version">` 与防遮挡署名水印；`upstream_metric_refs` 溯源表渲染规则见 [references/06-script-routing.md](06-script-routing.md)）。
+3. **通过`门禁（Gate）`并登记交接**：运行 `node "<Q>/scripts/quali.mjs" check <run-dir>`（源文件就地存在时推荐加 `--strict-files`），一次性校验来源台账与 `repaired_from` 哈希、底表原始列不可变、非 `unverified_summary` 支撑、逐字回溯、独立来源、反证、指标复算与 `upstream_metric_refs` 隔离核验（反向全扫 `unregistered_report_number`，放行四位分子比例）及双格式确定性重编闭环；退出码 `0` 时自动写出 `verified-analysis.json`（优先挂链 `analysis-dataset.jsonl`）并登记至 `source-index.json` 的`可继承的分析结果（verified_analysis）`（上游全为合格来源时签发 `verified_derived`）。如有报错，修正源清单或 `report-spec.json` 后重跑 `render` → `check`。
 4. **单次无头 Chromium 视觉自检**：运行 `node "<Q>/scripts/quali.mjs" visual-smoke <run-dir>/report.html <run-dir>/visual-smoke`，校验 1440×900 纸白首屏（见一句核心答案与 ≥3 条短结论）、左侧轻量纸白目录零遮挡且可点击跳转、`<details>` 默认折叠且点击展开、署名水印与正文/页脚零重叠、方法主图清晰无裁切、390px 移动端目录折叠且零横向溢出、打印 PDF 清洁及零控制台错误；目检生成截图，发现异常即修正源数据再复核。
 5. **打开交付与交付后`网页批注（Artifact Annotation）`返修**：全部检查通过后在本地浏览器直接打开 `report.html`。若用户交付后按需通过外部 `planners-review-core`（`open-artifact`）提交网页批注修改，回写 `report-spec.json`（或上游清单）后重新运行 `render` → `check` → `visual-smoke`，保持 Markdown 与 HTML 永久同源。
 

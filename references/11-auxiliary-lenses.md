@@ -31,7 +31,7 @@
 当任务需要把定性发现推进至统计建模、显著性检验或品牌资产测量（如 Kantar MDS、BAV、Ipsos BVC）时，保持定性产出为无评分证据与不可变`分析底表（Analysis Dataset）`，按标准跨箱接力协议直接交接给 `planners-quanti-box`：
 
 1. **交接载体**：交付保留全部 `record_id`、不可变原始列及主主题与多维已校准结构化语义列（如情绪、品牌立场、实体、竞品、摩擦标签、意图）的不可变`分析底表（Analysis Dataset）`快照（`analysis-dataset.jsonl`，向下兼容历史项目的 `coded-corpus.jsonl`），以及通过 `quali.mjs check` `门禁（Gate）`校验并登记为`可继承的分析结果（verified_analysis）`（`audit_layer.mode: "verified_analysis"`）的 `verified-analysis.json`、`source-index.json` 与 `evidence-index.json`。
-2. **下游消费与往返钻取**：`planners-quanti-box` 直接读入 `analysis-dataset.jsonl` 开展分群统计、交叉显著性与建模，并在定量报告证据区通过 `evidence_id` 合法引用定性箱已验证原音，自动继承上游 `provenance` 上限与全部 `blind_spots[]`；若下游回写新的定量分层列，下一轮可继承同一 `record_id` 不可变快照继续往返钻取。
+2. **下游消费与往返钻取**：`planners-quanti-box` 通过 `normalize --from-quali-analysis` 直接读入 `analysis-dataset.jsonl` 开展分群统计、交叉显著性与建模，并在定量报告证据区通过 `evidence_id` 合法引用定性箱已验证原音，自动继承上游 `provenance` 上限与全部 `blind_spots[]`；当定量箱经 `compute` 回写新的定量分群/异常衍生列（`enriched-dataset.jsonl`）并通过 `check --stage final` 后，本 Skill 可直接执行 `quali.mjs ingest --from-quanti-analysis`（配可选 `--where` 切片）原样继承同一 `record_id` 与盲区开展解释性深挖或往返钻取，并在 `report-spec.json` 通过 `upstream_metric_refs` 对称引证上游定量基准指标（详见 [references/06-script-routing.md](06-script-routing.md)）。
 
 ## 来源
 

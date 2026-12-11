@@ -142,6 +142,20 @@
       "uniqueItems": true,
       "items": { "type": "string", "minLength": 1 }
     },
+    "upstream_metric_refs": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["source_id", "result_id"],
+        "properties": {
+          "source_id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$" },
+          "result_id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$" },
+          "label": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
     "appendix": {
       "type": "object",
       "additionalProperties": false,

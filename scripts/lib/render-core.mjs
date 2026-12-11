@@ -20,6 +20,7 @@ import {
   validateDatasetSnapshot,
 } from './dataset-snapshot.mjs';
 import { escHtml, escMdCell, humanizeEvidenceRole, renderMethodSection } from './method-renderers.mjs';
+import { resolveUpstreamMetricRefs } from './quanti-metrics.mjs';
 import { assembleReport, CANONICAL_WATERMARK } from './report-assembly.mjs';
 import { findRawHtmlInObject, validateWithContract } from './schema.mjs';
 
@@ -32,7 +33,7 @@ export const RENDER_HELP = `用法：
   node quali.mjs render --help
 
 从单一结构化 report-spec.json + evidence-index.json + claim-ledger.json（及可选
-metrics-ledger.json / source-index.json / analysis-dataset.jsonl）同步编译内容 100% 同源的
+metrics-ledger.json / source-index.json / analysis-dataset.jsonl / upstream_metric_refs）同步编译内容 100% 同源的
 report.md 与离线单文件 report.html（禁止在 JSON 中嵌入原始 HTML 片段）。
 
 分析底表快照校验：
@@ -181,6 +182,35 @@ function buildMetricsSection(metrics) {
   return { md: mdLines.join('\n'), html };
 }
 
+function buildUpstreamMetricsAppendix(resolvedUpstreamMetrics) {
+  if (!Array.isArray(resolvedUpstreamMetrics) || resolvedUpstreamMetrics.length === 0) {
+    return { mdLines: [], html: '' };
+  }
+  const mdLines = [
+    '### 上游定量基准指标溯源',
+    '',
+    '| 指标说明 | 来源 source_id | 结果 result_id | 核验值 | 口径 / 置信区间 / 方法 | 来源等级 |',
+    '|---|---|---|---|---|---|',
+  ];
+  const rowsHtml = [];
+
+  for (const m of resolvedUpstreamMetrics) {
+    const provLabel = humanizeProvenance(m.provenance);
+    mdLines.push(
+      `| ${escMdCell(m.label)} | \`${escMdCell(m.source_id)}\` | \`${escMdCell(m.result_id)}\` | ${escMdCell(m.display_value)} | ${escMdCell(m.meta_summary)} | ${escMdCell(provLabel)} |`,
+    );
+    const valCellClass = m.kind === 'scalar' ? ' class="num"' : '';
+    rowsHtml.push(
+      `<tr><td><b>${escHtml(m.label)}</b></td><td><code>${escHtml(m.source_id)}</code></td><td><code>${escHtml(m.result_id)}</code></td><td${valCellClass}>${escHtml(m.display_value)}</td><td>${escHtml(m.meta_summary)}</td><td>${escHtml(provLabel)}</td></tr>`,
+    );
+  }
+  mdLines.push('');
+
+  const html = `\n          <details class="fold fold--panel" data-fold="upstream-metrics"><summary>上游定量基准指标溯源（${resolvedUpstreamMetrics.length} 项）</summary><div class="table-wrap"><table><thead><tr><th>指标说明</th><th>来源 source_id</th><th>结果 result_id</th><th class="num">核验值</th><th>口径 / 置信区间 / 方法</th><th>来源等级</th></tr></thead><tbody>${rowsHtml.join('')}</tbody></table></div></details>`;
+
+  return { mdLines, html };
+}
+
 const INLINE_SUPPORT_LIMIT = 2;
 
 function buildClaimThemeMap(spec, claims = []) {
@@ -309,6 +339,8 @@ export function compileReportArtifacts({
   claimsDoc,
   metricsDoc = { schema_version: '2.0', metrics: [] },
   sourceIndexDoc = null,
+  sourceIndexPath = null,
+  upstreamMetrics = null,
   validateMetricsSchema = false,
 }) {
   const failures = [];
@@ -403,6 +435,15 @@ export function compileReportArtifacts({
   };
   collectVisualEvidenceIds(spec?.method_visual);
 
+  let resolvedUpstreamMetrics = [];
+  if (Array.isArray(spec?.upstream_metric_refs) && spec.upstream_metric_refs.length > 0) {
+    const upRes = upstreamMetrics ?? resolveUpstreamMetricRefs(sourceIndexPath, spec);
+    for (const e of upRes.errors ?? []) {
+      failures.push(`${e.code}: ${e.message}`);
+    }
+    resolvedUpstreamMetrics = upRes.resolved ?? [];
+  }
+
   if (failures.length > 0) {
     return { ok: false, stage: 'validation', failures };
   }
@@ -414,6 +455,7 @@ export function compileReportArtifacts({
 
   const appendixEvidence = [...evidenceDoc.entries];
   const blindSpots = Array.isArray(sourceIndexDoc?.blind_spots) ? sourceIndexDoc.blind_spots : [];
+  const upstreamMetricsAppendix = buildUpstreamMetricsAppendix(resolvedUpstreamMetrics);
 
   const mdParts = [
     `# ${spec.meta.title}`,
@@ -471,6 +513,7 @@ export function compileReportArtifacts({
     '|---|---|---|---|---|---|---|---|---|---|',
     ...appendixEvidence.map((ev) => `| [${ev.handle}] | \`${ev.evidence_id}\` | \`${ev.record_id}\` | \`${ev.source_id}\` | \`${ev.dataset_id}\` | \`${ev.locator}\` | ${escMdCell(ev.actor_identity)} | ${ev.identity_status} | ${escMdCell(ev.evidence_role)} | ${escMdCell(ev.redaction_note || '-')} |`),
     '',
+    ...upstreamMetricsAppendix.mdLines,
     ...(blindSpots.length
       ? [
           '### 未读盲区与覆盖缺口',
@@ -491,9 +534,27 @@ export function compileReportArtifacts({
   if (!fs.existsSync(REPORT_SHELL_PATH)) {
     return { ok: false, stage: 'shell', failures: [`找不到报告外壳模板：${REPORT_SHELL_PATH}`] };
   }
+  const artifactVersionInput = resolvedUpstreamMetrics.length > 0
+    ? {
+        spec,
+        evidenceDoc,
+        claimsDoc,
+        metricsDoc,
+        blindSpots,
+        upstreamMetrics: resolvedUpstreamMetrics.map((m) => ({
+          source_id: m.source_id,
+          result_id: m.result_id,
+          label: m.label,
+          display_value: m.display_value,
+          meta_summary: m.meta_summary,
+          provenance: m.provenance,
+          results_sha256: m.results_sha256,
+        })),
+      }
+    : { spec, evidenceDoc, claimsDoc, metricsDoc, blindSpots };
   const artifactVersion = crypto
     .createHash('sha256')
-    .update(JSON.stringify({ spec, evidenceDoc, claimsDoc, metricsDoc, blindSpots }))
+    .update(JSON.stringify(artifactVersionInput))
     .digest('hex')
     .slice(0, 32);
 
@@ -566,6 +627,7 @@ export function compileReportArtifacts({
       DATA_AND_SAMPLING: `<ul>${spec.appendix.sampling.map((item) => `<li>${escHtml(item)}</li>`).join('')}</ul>`,
       METHOD_AND_PARAMETERS: `<ul><li>分析确认范围：${escHtml(spec.executive.confirmation_scope)}</li>${spec.meta.auxiliary_lenses?.length ? `<li>辅助镜头：${escHtml(spec.meta.auxiliary_lenses.join('、'))}</li>` : ''}${spec.appendix.parameters.map((item) => `<li>${escHtml(item)}</li>`).join('')}</ul>`,
       SOURCE_INDEX: sourceIndexHtml,
+      UPSTREAM_METRICS_APPENDIX: upstreamMetricsAppendix.html,
       LIMITATIONS: limitationsHtml,
     },
     watermark: CANONICAL_WATERMARK,
@@ -595,6 +657,7 @@ export function compileReportArtifacts({
     evidenceEntries: appendixEvidence.length,
     evidenceHandlesCited: usedEvidenceIds.size,
     metricsRendered: selectedMetrics.length,
+    upstreamMetricsRendered: resolvedUpstreamMetrics.length,
   };
 }
 
@@ -698,6 +761,7 @@ export async function runRenderCommand(argv) {
     claimsDoc,
     metricsDoc,
     sourceIndexDoc,
+    sourceIndexPath,
     validateMetricsSchema: Boolean(metricsPath),
   });
 
@@ -731,6 +795,7 @@ export async function runRenderCommand(argv) {
       evidence_entries: compiled.evidenceEntries,
       evidence_handles_cited: compiled.evidenceHandlesCited,
       metrics_rendered: compiled.metricsRendered,
+      ...(compiled.upstreamMetricsRendered > 0 ? { upstream_metrics_rendered: compiled.upstreamMetricsRendered } : {}),
       ...(datasetSnapshot ? { dataset_snapshot: datasetSnapshot } : {}),
     }, null, 2),
   };

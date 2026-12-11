@@ -1,7 +1,6 @@
 /**
  * Hard verification gate & verified_analysis handoff module (`quali.mjs check`).
  */
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { cliFail, parseStrictArgs, strFlag } from './cli-args.mjs';
@@ -11,10 +10,23 @@ import {
   validateDatasetSnapshot,
 } from './dataset-snapshot.mjs';
 import { invokeFactCheck, resolveFactCheckCli } from './fact-check-client.mjs';
+import { sha256 } from './json-hash.mjs';
+import {
+  CURRENT_SOURCE_INDEX_VERSION,
+  computeProvenanceCeiling,
+  normalizeProvenance as normalizeProvenanceRecord,
+} from './provenance.mjs';
+import { resolveUpstreamMetricRefs } from './quanti-metrics.mjs';
 import { validateRepairedLineageInSourceIndex } from './repaired-lineage.mjs';
 import { compileReportArtifacts } from './render-core.mjs';
 import { validateReportHtml } from './report-assembly.mjs';
 import { findRawHtmlInObject, validateWithContract } from './schema.mjs';
+import {
+  SAFE_SOURCE_ID_RE,
+  addNumericTokensFromString,
+  isSkippedCoverage,
+  stripThousands,
+} from './shared-utils.mjs';
 import {
   hasPlaceholders,
   readJson,
@@ -34,7 +46,7 @@ export const CHECK_HELP = `用法：
   2. 校验 evidence-index.json 逐字回溯至 normalized-corpus.jsonl（含脱敏声明强制检查与短句防断章提示）；
      若运行目录存在不可变分析底表 analysis-dataset.jsonl（向下兼容存量 coded-corpus.jsonl），同步校验 record_id 与不可变原始列零篡改；
   3. 强制校验独立说话者/独立语境支持、显式反证或反证检索记录、禁止 evidence_role="unassigned"；
-  4. 校验 metrics-ledger.json（支持 ratio 与 scalar）全量算式/分区复算、report-spec 绑定指标正向核验及 MD+HTML 全量反向未登记数字扫描；
+  4. 校验 metrics-ledger.json（支持 ratio 与 scalar）全量算式/分区复算、report-spec 绑定指标正向核验、上游定量 upstream_metric_refs 哈希/血统隔离核验及 MD+HTML 全量反向未登记数字扫描；
   5. 校验所有 approved 主张与引用代号真实出现在 report.md 与 report.html、拦截 report-spec.json 原始 HTML；
   6. 通过后写出 verified-analysis.json（优先挂链 analysis-dataset.jsonl，向后兼容 coded-corpus.jsonl）并经 planners-fact-check 登记为 verified_analysis 交接层。
 
@@ -45,14 +57,6 @@ export const CHECK_HELP = `用法：
   --handoff-id <source_id> 自定义 verified_analysis 登记的 source_id
 `;
 
-const VALID_PROVENANCES_3_0 = new Set(['source', 'verified_derived', 'unverified_summary']);
-const LEGACY_PROVENANCE_MAP = Object.freeze({
-  primary: 'source',
-  secondary: 'source',
-  press: 'source',
-  summary: 'unverified_summary',
-});
-const SAFE_SOURCE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const STALE_SELF_HANDOFF_CODES = new Set([
   'origin_hash_mismatch',
   'origin_bytes_mismatch',
@@ -91,12 +95,6 @@ function firstExisting(candidates) {
 function toPosixRelative(fromDir, toAbs) {
   const rel = path.relative(fromDir, toAbs).split(path.sep).join('/');
   return rel || '.';
-}
-
-function stripThousands(s) {
-  // Only strip ASCII thousands separators (e.g. 1,501 or 1,234,567.5); never eat Chinese clause comma `，`
-  // which otherwise glues adjacent metrics like `87/306，28.4%` into `87/30628.4%`.
-  return String(s).replace(/(?<=\d),(?=\d{3}(?:,\d{3})*(?!\d))/g, '');
 }
 
 function escapeRegExp(s) {
@@ -207,6 +205,7 @@ export function collectBoundMetricIds(reportSpec) {
       return;
     }
     for (const [key, val] of Object.entries(node)) {
+      if (key === 'upstream_metric_refs') continue;
       if (key === 'metric_id' || key.endsWith('_metric_id')) {
         if (typeof val === 'string' && val.trim()) out.add(val.trim());
       } else if (
@@ -229,21 +228,18 @@ export function collectBoundMetricIds(reportSpec) {
   return out;
 }
 
-function buildRegisteredNumberPool({ metrics, evidenceEntries, claims = [], reportSpec, sourceIndexDoc }) {
+function buildRegisteredNumberPool({
+  metrics,
+  evidenceEntries,
+  claims = [],
+  reportSpec,
+  sourceIndexDoc,
+  upstreamMetricTokens = null,
+}) {
   const registered = new Set();
-  const addFromStr = (str) => {
-    const s = stripThousands(String(str ?? ''));
-    // Strict word boundaries: never let `user5000` or `SKU8888` whitelist `5000` / `8888`.
-    for (const m of s.matchAll(/(?<![A-Za-z_\d.])(?:\d+(?:\.\d+)?\s*\/\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?[%％]?)(?![A-Za-z_\d.])/g)) {
-      const cleaned = m[0].replace('％', '%').replace(/\s+/g, '');
-      registered.add(cleaned);
-      if (cleaned.endsWith('%')) registered.add(cleaned.slice(0, -1));
-      if (cleaned.includes('/')) {
-        for (const p of cleaned.split('/')) registered.add(p);
-      }
-    }
-  };
+  const addFromStr = (str) => addNumericTokensFromString(str, registered);
 
+  const siContractVersion = sourceIndexDoc?.contract_version ?? CURRENT_SOURCE_INDEX_VERSION;
   const srcById = new Map();
   for (const src of sourceIndexDoc?.sources ?? []) {
     if (src?.source_id) srcById.set(src.source_id, src);
@@ -255,14 +251,19 @@ function buildRegisteredNumberPool({ metrics, evidenceEntries, claims = [], repo
   const isExcludedSource = (sourceId) => {
     const src = srcById.get(sourceId);
     if (src) {
-      if (src.coverage?.status === 'unread' || src.coverage?.status === 'excluded') return true;
-      if (normalizeProvenance(src.provenance) === 'unverified_summary') return true;
+      if (isSkippedCoverage(src.coverage?.status)) return true;
+      if (normalizeProvenanceRecord(src.provenance, {
+        isVerifiedAnalysis: src.audit_layer?.mode === 'verified_analysis',
+        contractVersion: siContractVersion,
+      }).value === 'unverified_summary') return true;
       return false;
     }
     const ds = specSourceById.get(sourceId);
     if (ds) {
-      if (ds.coverage === 'unread' || ds.coverage === 'excluded') return true;
-      if (normalizeProvenance(ds.provenance) === 'unverified_summary') return true;
+      if (isSkippedCoverage(ds.coverage)) return true;
+      if (normalizeProvenanceRecord(ds.provenance, {
+        contractVersion: CURRENT_SOURCE_INDEX_VERSION,
+      }).value === 'unverified_summary') return true;
     }
     return false;
   };
@@ -309,8 +310,8 @@ function buildRegisteredNumberPool({ metrics, evidenceEntries, claims = [], repo
     addFromStr(ev.context);
   }
   for (const ds of reportSpec?.data_sources ?? []) {
-    if (ds?.coverage === 'unread' || ds?.coverage === 'excluded') continue;
-    if (normalizeProvenance(ds?.provenance) === 'unverified_summary') continue;
+    if (isSkippedCoverage(ds?.coverage)) continue;
+    if (normalizeProvenanceRecord(ds?.provenance, { contractVersion: CURRENT_SOURCE_INDEX_VERSION }).value === 'unverified_summary') continue;
     if (ds?.source_id && isExcludedSource(ds.source_id)) continue;
     if (ds?.record_count !== undefined) registered.add(String(ds.record_count));
   }
@@ -327,12 +328,20 @@ function buildRegisteredNumberPool({ metrics, evidenceEntries, claims = [], repo
     }
   }
   for (const src of sourceIndexDoc?.sources ?? []) {
-    if (src?.coverage?.status === 'unread' || src?.coverage?.status === 'excluded') continue;
-    if (normalizeProvenance(src?.provenance) === 'unverified_summary') continue;
+    if (isSkippedCoverage(src?.coverage?.status)) continue;
+    if (normalizeProvenanceRecord(src?.provenance, {
+      isVerifiedAnalysis: src?.audit_layer?.mode === 'verified_analysis',
+      contractVersion: siContractVersion,
+    }).value === 'unverified_summary') continue;
     if (src?.coverage?.counts && typeof src.coverage.counts === 'object') {
       for (const val of Object.values(src.coverage.counts)) {
         if (typeof val === 'number') registered.add(String(val));
       }
+    }
+  }
+  if (upstreamMetricTokens) {
+    for (const tok of upstreamMetricTokens) {
+      if (typeof tok === 'string' && tok.trim()) registered.add(tok.trim());
     }
   }
 
@@ -373,31 +382,7 @@ export function scanUnregisteredNumbers(text, registered) {
   return found;
 }
 
-export function normalizeProvenance(prov) {
-  if (typeof prov !== 'string') return null;
-  if (VALID_PROVENANCES_3_0.has(prov)) return prov;
-  if (Object.prototype.hasOwnProperty.call(LEGACY_PROVENANCE_MAP, prov)) {
-    return LEGACY_PROVENANCE_MAP[prov];
-  }
-  return null;
-}
-
-/**
- * Weakest-link lineage ceiling (source-index/3.0.0):
- * - If ANY readable upstream is unverified_summary (or legacy summary) -> downgrade to unverified_summary (NEVER verified_derived).
- * - If ALL readable upstreams are source / verified_derived (and non-empty) -> issue verified_derived.
- * - If empty or contains invalid provenance -> null.
- */
-export function computeProvenanceCeiling(provenances) {
-  let hasValid = false;
-  for (const raw of provenances ?? []) {
-    const norm = normalizeProvenance(raw);
-    if (!norm) return null;
-    hasValid = true;
-    if (norm === 'unverified_summary') return 'unverified_summary';
-  }
-  return hasValid ? 'verified_derived' : null;
-}
+export { computeProvenanceCeiling };
 
 function makeDefaultHandoffId(spec) {
   const methodSlug = spec?.method ? String(spec.method).replace(/[^A-Za-z0-9._-]+/g, '-') : 'run';
@@ -432,8 +417,9 @@ async function registerVerifiedAnalysisHandoff({
     (s) => s.coverage?.status !== 'unread' && s.coverage?.status !== 'excluded',
   );
   const derivedFromSources = readableUpstream.map((s) => s.source_id);
+  const siContractVersion = sourceIndexDoc?.contract_version ?? CURRENT_SOURCE_INDEX_VERSION;
   const readableProvs = readableUpstream.map((s) => s.provenance);
-  const provenanceCeiling = computeProvenanceCeiling(readableProvs);
+  const provenanceCeiling = computeProvenanceCeiling(readableProvs, { contractVersion: siContractVersion });
 
   if (derivedFromSources.length === 0 || !provenanceCeiling) {
     return {
@@ -772,6 +758,14 @@ export async function runCheckCommand(argv) {
     addErr('missing_metrics_ledger', 'report-spec.json 绑定了核心指标但缺少 metrics-ledger.json');
   }
 
+  // Gate 6a-2: Upstream quantitative metric citation check (`upstream_metric_refs`)
+  const upstreamMetricsRes = reportSpec
+    ? resolveUpstreamMetricRefs(sourceIndexPath ?? runDir, reportSpec)
+    : { citedCount: 0, resolved: [], registeredTokens: new Set(), errors: [] };
+  for (const e of upstreamMetricsRes.errors) {
+    addErr(e.code, e.message);
+  }
+
   // Gate 6b + 7b: Report files existence, placeholders, offline HTML contract, metrics bidirectional scan, claim/handle closure
   const mdExists = fs.existsSync(reportMdPath);
   const htmlExists = fs.existsSync(reportHtmlPath);
@@ -782,8 +776,8 @@ export async function runCheckCommand(argv) {
   const htmlBuf = htmlExists ? fs.readFileSync(reportHtmlPath) : null;
   const markdown = mdBuf ? mdBuf.toString('utf8') : '';
   const html = htmlBuf ? htmlBuf.toString('utf8') : '';
-  const diskMdSha256 = mdBuf ? crypto.createHash('sha256').update(mdBuf).digest('hex') : null;
-  const diskHtmlSha256 = htmlBuf ? crypto.createHash('sha256').update(htmlBuf).digest('hex') : null;
+  const diskMdSha256 = mdBuf ? sha256(mdBuf) : null;
+  const diskHtmlSha256 = htmlBuf ? sha256(htmlBuf) : null;
   const htmlVisibleAll = htmlExists ? extractHtmlVisibleText(html, { stripAppendix: false }) : '';
   const htmlVisibleBody = htmlExists ? extractHtmlVisibleText(html, { stripAppendix: true }) : '';
   const htmlVisibleNarrative = htmlExists ? extractHtmlVisibleText(html, { stripAppendix: true, stripMetricsLedger: true }) : '';
@@ -799,6 +793,8 @@ export async function runCheckCommand(argv) {
         claimsDoc,
         metricsDoc: metricsDoc ?? { schema_version: '2.0', metrics: [] },
         sourceIndexDoc,
+        sourceIndexPath,
+        upstreamMetrics: upstreamMetricsRes,
         validateMetricsSchema: false,
       })
     : null;
@@ -867,6 +863,7 @@ export async function runCheckCommand(argv) {
       claims: claimsList,
       reportSpec,
       sourceIndexDoc,
+      upstreamMetricTokens: upstreamMetricsRes.registeredTokens,
     });
     for (const [label, bodyText] of [['report.md', mdBody], ['report.html', htmlVisibleBody]]) {
       const unregistered = scanUnregisteredNumbers(bodyText, registeredPool);

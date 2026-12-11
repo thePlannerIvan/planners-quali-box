@@ -11,6 +11,10 @@
  *  10. Calendar-date stripping vs 4-digit ratio preservation & bound-vs-unbound metric gate calibration
  *  11. Cluster-Audited Coding `corpus prepack` -> `corpus expand` 100% lossless row-expansion invariant
  *      (exact row count, record_id set/order, immutable origin columns, upstream attribute preservation & failure blocking)
+ *  12. `ingest --from-quanti-analysis` + `--where` slicing invariants (Wave 2 #01):
+ *      exact matched + excluded === total parity, automatic `partial` iff matched < total,
+ *      exact `record_id` subset/order preservation, full `raw_meta` column retention,
+ *      `exploratory_upstream_segment` exactness, and 0-match fast-fail with zero disk pollution
  *
  * Replay any failing seed deterministically via:
  *   PROP_SEED=<int> node --test scripts/test_quali_properties.mjs
@@ -25,6 +29,7 @@ import { fileURLToPath } from 'node:url';
 import { runQualiCli } from './quali.mjs';
 import { collectBoundMetricIds, scanUnregisteredNumbers } from './lib/check-core.mjs';
 import { CliExit } from './lib/cli-args.mjs';
+import { invokeFactCheck } from './lib/fact-check-client.mjs';
 import { parseDelimited } from './lib/ingest-core.mjs';
 import { assembleReport, CANONICAL_WATERMARK, validateReportHtml } from './lib/report-assembly.mjs';
 import { APPROVED_REDACTION_LABELS, stripCalendarDates, validateEvidenceAgainstCorpus } from './validation-core.mjs';
@@ -1050,4 +1055,214 @@ test('Class 11: corpus prepack -> expand 100% lossless row-expansion invariant (
       }
     }
   }, { name: 'quali_q02_prepack_expand_lossless_invariant', runs: 30 });
+});
+
+test('Class 12: ingest --from-quanti-analysis + --where slicing invariants (matched + excluded === total, partial iff matched < total, record_id subset preservation, exploratory_upstream_segment exactness)', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-prop-c12-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+  const TIERS = ['top_5pct', 'mid_tier', 'baseline'];
+  const SCORES = [1, 3, 5];
+  const BRANDS = ['BrandA', 'BrandB', 'BrandC'];
+  const EXP_COLS = ['viral_tier', 'score_bucket', 'is_vip'];
+
+  const rowGen = gen.record({
+    brand: gen.constantFrom(...BRANDS),
+    viral_tier: gen.constantFrom(...TIERS),
+    score_bucket: gen.constantFrom(...SCORES),
+    is_vip: gen.bool(),
+    likes: gen.int(100, 5000),
+    textIdx: gen.int(1, 50),
+  });
+
+  const caseGen = gen.record({
+    rows: gen.array(rowGen, { minLength: 3, maxLength: 14 }),
+    useTierFilter: gen.bool(),
+    tierVals: gen.uniqueArray(gen.constantFrom(...TIERS), { minLength: 1, maxLength: 3 }),
+    useScoreFilter: gen.bool(),
+    scoreVals: gen.uniqueArray(gen.constantFrom(...SCORES), { minLength: 1, maxLength: 2 }),
+    useVipFilter: gen.bool(),
+    vipVal: gen.bool(),
+    groupField: gen.constantFrom(null, 'brand', 'viral_tier', 'score_bucket'),
+    exploratoryCols: gen.uniqueArray(gen.constantFrom(...EXP_COLS), { minLength: 0, maxLength: 2 }),
+  });
+
+  let iter = 0;
+  await assertPropertyAsync(caseGen, async (tc) => {
+    iter += 1;
+    const caseDir = path.join(tmp, `c12-${iter}`);
+    const rawDir = path.join(caseDir, 'raw');
+    const quantiDir = path.join(caseDir, 'quanti-run');
+    const qualiOut = path.join(caseDir, 'quali-out');
+    fs.mkdirSync(rawDir, { recursive: true });
+    fs.mkdirSync(quantiDir, { recursive: true });
+
+    const rawCsvPath = path.join(rawDir, 'notes.csv');
+    fs.writeFileSync(rawCsvPath, 'id,brand,likes,text\n1,BrandA,100,seed\n', 'utf8');
+
+    const datasetRows = tc.rows.map((r, i) => ({
+      record_id: `quanti_prop_${iter}__r${String(i + 1).padStart(3, '0')}`,
+      row_id: `quanti_prop_${iter}__r${String(i + 1).padStart(3, '0')}`,
+      source_id: 'raw-notes',
+      source_row: i + 2,
+      brand: r.brand,
+      likes: r.likes,
+      viral_tier: r.viral_tier,
+      score_bucket: r.score_bucket,
+      is_vip: r.is_vip,
+      text: `属性测试样本笔记编号${r.textIdx}_${i + 1}`,
+    }));
+
+    const dsPath = path.join(quantiDir, 'enriched-dataset.jsonl');
+    const dsBody = `${datasetRows.map((r) => JSON.stringify(r)).join('\n')}\n`;
+    fs.writeFileSync(dsPath, dsBody, 'utf8');
+    const dsSha = sha256(dsBody);
+
+    const resPath = path.join(quantiDir, 'analysis-results.json');
+    const resBody = `${JSON.stringify({ schema_version: '3.1', results: { n: { kind: 'scalar', value: datasetRows.length } } }, null, 2)}\n`;
+    fs.writeFileSync(resPath, resBody, 'utf8');
+    const resSha = sha256(resBody);
+
+    const repPath = path.join(quantiDir, 'analysis-report.md');
+    const repBody = `# Quanti Prop Report ${iter}\n`;
+    fs.writeFileSync(repPath, repBody, 'utf8');
+    const repSha = sha256(repBody);
+
+    const upSiPath = path.join(quantiDir, 'source-index.json');
+    assert.equal((await invokeFactCheck(['ledger', 'init', upSiPath, '--source-root', '..'])).status, 0);
+    assert.equal((await invokeFactCheck([
+      'ledger', 'register', upSiPath,
+      '--id', 'raw-notes',
+      '--path', 'raw/notes.csv',
+      '--kind', 'workbook',
+      '--role', '原始笔记数据',
+      '--provenance', 'source',
+      '--stamp', '--strict-files',
+    ])).status, 0);
+
+    const vaPath = path.join(quantiDir, 'verified-analysis.json');
+    fs.writeFileSync(vaPath, JSON.stringify({
+      contract_version: 'verified-analysis/1.0.0',
+      source_id: `quanti-prop-${iter}`,
+      report_path: 'analysis-report.md',
+      kind: 'document',
+      role: '属性测试已验证定量分析',
+      method: 'planners-quanti-box/v3',
+      source_index: 'source-index.json',
+      derived_from_sources: ['raw-notes'],
+      analysis_artifacts: [
+        { role: 'analysis_results', path: 'analysis-results.json', sha256: resSha },
+        { role: 'report_markdown', path: 'analysis-report.md', sha256: repSha },
+        {
+          role: 'analysis_dataset',
+          path: 'enriched-dataset.jsonl',
+          sha256: dsSha,
+          row_count: datasetRows.length,
+          derived_columns: ['viral_tier', 'score_bucket', 'is_vip'],
+          exploratory_columns: tc.exploratoryCols,
+        },
+      ],
+    }, null, 2), 'utf8');
+
+    // Build CLI args and independent oracle expected match list
+    const args = ['ingest', '--from-quanti-analysis', quantiDir, qualiOut];
+    const activeWhereCols = [];
+    if (tc.useTierFilter) {
+      args.push('--where', `viral_tier=${tc.tierVals.join(',')}`);
+      activeWhereCols.push('viral_tier');
+    }
+    if (tc.useScoreFilter) {
+      args.push('--where', `score_bucket=${tc.scoreVals.join(',')}`);
+      activeWhereCols.push('score_bucket');
+    }
+    if (tc.useVipFilter) {
+      args.push('--where', `is_vip=${String(tc.vipVal)}`);
+      activeWhereCols.push('is_vip');
+    }
+    if (tc.groupField) {
+      args.push('--group-field', tc.groupField);
+    }
+
+    const expectedMatched = datasetRows.filter((row) => {
+      if (tc.useTierFilter && !tc.tierVals.includes(row.viral_tier)) return false;
+      if (tc.useScoreFilter && !tc.scoreVals.includes(row.score_bucket)) return false;
+      if (tc.useVipFilter && row.is_vip !== tc.vipVal) return false;
+      return true;
+    });
+
+    const total = datasetRows.length;
+    const expectedMatchedCount = expectedMatched.length;
+    const expectedExcludedCount = total - expectedMatchedCount;
+
+    const ingRes = await runQuali(args);
+
+    if (expectedMatchedCount === 0) {
+      assert.notEqual(ingRes.status, 0, '0-row slice MUST fail fast');
+      assert.equal(fs.existsSync(qualiOut), false, '0-row slice failure MUST leave zero files on disk');
+      return;
+    }
+
+    assert.equal(ingRes.status, 0, `expected ingest to succeed: ${ingRes.stderr}`);
+    const outJson = JSON.parse(ingRes.stdout);
+    const qh = outJson.quanti_handoff;
+
+    // 1. Exact slice arithmetic parity: matched + excluded === total
+    assert.equal(qh.matched_records, expectedMatchedCount);
+    assert.equal(qh.excluded_records, expectedExcludedCount);
+    assert.equal(qh.upstream_total_records, total);
+    assert.equal(qh.matched_records + qh.excluded_records, qh.upstream_total_records);
+
+    // 2. Automatic `partial` iff matched < total (`full` iff matched === total)
+    const expectPartial = expectedMatchedCount < total;
+    const siPath = path.join(qualiOut, 'source-index.json');
+    const siDoc = JSON.parse(fs.readFileSync(siPath, 'utf8'));
+    assert.equal(qh.coverage_status, expectPartial ? 'partial' : 'full');
+    assert.equal(siDoc.sources[0].coverage.status, expectPartial ? 'partial' : 'full');
+    if (expectPartial) {
+      assert.ok(siDoc.sources[0].coverage.read_scope.includes(`(${expectedMatchedCount}/${total} records)`));
+      assert.ok(
+        siDoc.blind_spots.some((b) => b.gap_scope.includes(`${expectedExcludedCount}/${total} records excluded`)),
+        'partial slice MUST append exact excluded/total blind spot',
+      );
+    } else {
+      assert.equal(siDoc.blind_spots.some((b) => b.gap_scope.includes('excluded by quantitative slice filter')), false);
+    }
+
+    // 3. Exact record_id subset & order preservation + complete raw_meta propagation
+    const corpusRows = fs.readFileSync(path.join(qualiOut, 'normalized-corpus.jsonl'), 'utf8')
+      .trim()
+      .split('\n')
+      .map(JSON.parse);
+    assert.deepEqual(
+      corpusRows.map((r) => r.record_id),
+      expectedMatched.map((r) => r.record_id),
+      'preserved record_id sequence must equal exact oracle subset',
+    );
+    for (let i = 0; i < corpusRows.length; i += 1) {
+      assert.deepEqual(corpusRows[i].raw_meta, expectedMatched[i], 'raw_meta must preserve 100% of upstream columns verbatim');
+      if (tc.groupField) {
+        assert.equal(corpusRows[i].group, String(expectedMatched[i][tc.groupField]));
+      }
+    }
+
+    // 4. exploratory_upstream_segment exactness (both active filter/group usage & carried/inherited exploratory columns)
+    const expSet = new Set(tc.exploratoryCols);
+    const expectAnyExp = tc.exploratoryCols.length > 0;
+    const expectActiveExp = tc.exploratoryCols.filter((c) => activeWhereCols.includes(c) || tc.groupField === c);
+    const expectInheritedExp = tc.exploratoryCols.filter((c) => !expectActiveExp.includes(c));
+    assert.equal(qh.exploratory_upstream_segment, expectAnyExp);
+    assert.deepEqual([...qh.exploratory_active_columns].sort(), [...expectActiveExp].sort());
+    assert.deepEqual([...qh.exploratory_inherited_columns].sort(), [...expectInheritedExp].sort());
+    assert.equal(
+      siDoc.blind_spots.some((b) => b.gap_scope.includes('exploratory_upstream_segment')),
+      expectAnyExp,
+    );
+    assert.equal(expSet.size > 0, expectAnyExp);
+
+    // 5. Strict fact-check ledger validation passes with zero errors and zero warnings
+    const fcVal = await invokeFactCheck(['ledger', 'validate', siPath, '--strict-files']);
+    assert.equal(fcVal.status, 0, `source-index failed strict validate: ${fcVal.stdout}\n${fcVal.stderr}`);
+    assert.deepEqual(fcVal.json.errors, []);
+    assert.deepEqual(fcVal.json.warnings, []);
+  }, { name: 'quali_wave2_from_quanti_where_slicing', runs: 30 });
 });

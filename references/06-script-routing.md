@@ -43,6 +43,41 @@
 - **审计挂链**：`dataset.path` 指向实际解析入库的修复工作文件；`audit_layer` 自动登记工作文件、修复脚本与 `repair-log.md` 的相对路径、SHA-256 与转换摘要。
 - **门禁校验**：`quali.mjs check`（及 `--strict-files`）核验原件存在性、原件/脚本/`repair-log.md`/工作文件 SHA-256 一致性，并硬拦截误标原件为 `excluded` 或缺日志的声明。
 
+## 上游定量反向入箱（`--from-quanti-analysis` / `--quanti-run`）与声明式 `--where` 切片
+
+当定性分析承接上游 `planners-quanti-box` 已通过 `check --stage final` 的运行目录（开展 `Quanti → Quali` 解释性深挖，或 `Quali → Quanti → Quali` 往返钻取）时，直接通过反向入箱模式消费上游`分析底表（Analysis Dataset）`：
+
+```bash
+node "<Q>/scripts/quali.mjs" ingest \
+  --from-quanti-analysis <quanti-run-dir> <out-dir> \
+  --text-field <col> \
+  [--group-field <col>] [--actor-field <col>] \
+  [--role <evidence_role>] [--identity-status <verified|inferred|unknown>] \
+  [--where <col=val1,val2>] [--where <col2=val3>]
+```
+
+- **上游绑定与防洗白校验**：`--from-quanti-analysis`（别名 `--quanti-run`）定位 `<quanti-run-dir>/verified-analysis.json` 与 `<quanti-run-dir>/source-index.json`，解析 `role: "analysis_dataset"` 产物（优先富化快照 `enriched-dataset.jsonl`，回退单表规范化基表），通过 `realpathSync` 与磁盘 SHA-256 防篡改验真，再经 `planners-fact-check ledger import-analysis` 递归继承全部上游 `blind_spots[]` 与最差兜底`来源等级（Provenance）`上限（严禁将含 `unverified_summary` 的定量分析洗白为 `verified_derived`；缺 `verified-analysis.json` 或哈希漂移时立即报错阻断）。
+- **`record_id` 与 `raw_meta` 完整保留**：`--text-field` 未指定时默认回退 `text` 列（不存在或命中记录全为空文本时报错阻断）；原样保留全部命中记录的上游 `record_id`（绝不重铸），并将所有定量原列、定量衍生列及前轮定性列完整保留在 `normalized-corpus.jsonl` 的 `raw_meta` 中（传 `--group-field` 时同步映射至 `group` 字段，供 `corpus profile` / `sample` / `search` / `aggregate --cross` 直接按定量分群切片）；往返重入时自动继承既有 `actor_identity`、`identity_status`、`evidence_role`、`thread_id`、`timestamp`、`engagement` 与 `context`。
+- **声明式 `--where` 切片与自动盲区登记**：`--where <col=val1,val2>` 可重复传入，多参数之间取 **AND**、单参数逗号分隔值之间取 **OR**；过滤列不存在或命中 `0` 条记录时直接报错阻断。只要切片排除了任意记录（`matchedCount < totalCount`），自动将导入来源的 `coverage.status` 锁为 `partial`，精确写入总分母 `read_scope`（`<whereExpr> (<matched>/<total> records)`）与排除口径 `gap_scope`（`<excluded>/<total> records excluded by quantitative slice filter (<whereExpr>)`），并向 `source-index.json` 的 `blind_spots[]` 写入对应切片盲区；`--from-quanti-analysis` 模式下禁止传入 `--read-scope` / `--gap-scope` 手动覆盖精确切片范围。
+- **`exploratory_columns` 全量透传**：入箱自动检查上游 `analysis_dataset` 声明的 `exploratory_columns`；凡主动用于 `--where` / `--group-field` / `--text-field` / `--actor-field`，或随 `raw_meta` 透传进入本轮语料的任意上游探索性衍生列（区分主动使用与 `inherited_column` 透传），均自动向 `source-index.json` 的 `blind_spots[]` 追加结构化 `exploratory_upstream_segment` 盲区，并在 `ingest` JSON 回执中输出 `exploratory_upstream_segment: true`、`exploratory_segment_hits`、`exploratory_active_columns` 与 `exploratory_inherited_columns`。
+
+## 上游定量基准指标对称引证（`upstream_metric_refs`）
+
+当 `Quanti → Quali` 或往返钻取报告需在定性正文中锚定上游定量识别的分群基准数字（如互动率中位数、分群占比、样本量或对比序列）时，在 `report-spec.json` 顶层声明可选字段 `upstream_metric_refs`（与定量箱引用定性 `evidence_refs` 严格对称，`contracts/report-spec.schema.json` 保持 `additionalProperties: false`）：
+
+```json
+"upstream_metric_refs": [
+  {
+    "source_id": "quanti-xhs-notes-study",
+    "result_id": "top_5pct_median_eng_rate",
+    "label": "Top 5% 高藏爆文互动率中位数"
+  }
+]
+```
+
+- **哈希/血统校验与严格正文白名单隔离（`quali.mjs check`）**：逐条核验 `source_id` 为 `source-index.json` 中已导入的定量 `verified_analysis` 条目（`audit_layer.mode === "verified_analysis"`），定位其绑定的 `role: "analysis_results"`（`analysis-results.json`），校验路径安全、盘面 SHA-256 与上游 `source-index.json` 血统上限（严禁 `unverified_summary` 支撑正式主张），确认 `result_id` 存在（支持 `scalar` 与 `series`）。**仅将显式绑定的 `upstream_metric_refs` 数值标记注入定性正文数字白名单**；同一上游 `analysis-results.json` 中未显式绑定的其余数字若直接写入正文，仍会被 `unregistered_report_number` 硬拦截。
+- **双格式同源附录渲染（`quali.mjs render`）**：当 `upstream_metric_refs` 非空时，单源编译在附录自动生成「上游定量基准指标溯源」表（含指标说明、来源 `source_id`、结果 `result_id`、核验值、口径/置信区间/方法与来源等级）：离线 HTML 折叠于 `<details class="fold fold--panel" data-fold="upstream-metrics">`，同源 `report.md` 保持 100% 全展开，并纳入 `artifact-version` 哈希与 MD/HTML 逐字节同源校验。
+
 ## 不可变`分析底表（Analysis Dataset）`快照与主键约定
 
 - **每轮不可变快照**：定性编码标准落盘文件为 `analysis-dataset.jsonl`；`corpus aggregate`、`render` 与 `check` 均按 `analysis-dataset.jsonl` 优先解析，并对历史项目的 `coded-corpus.jsonl` 保持透明只读向后兼容。
