@@ -274,6 +274,32 @@ function communityStateStyle(state) {
   return { label, tone: 'muted', dashed: true };
 }
 
+function hasNonEmptyText(val) {
+  return typeof val === 'string' && val.trim().length > 0;
+}
+
+function forceStrengthStyle(strength) {
+  if (strength === 'strong') return { label: '强', tone: 'strong', dashed: '' };
+  if (strength === 'moderate') return { label: '中', tone: 'neutral', dashed: '' };
+  if (strength === 'weak') return { label: '弱', tone: 'muted', dashed: '' };
+  if (strength === 'insufficient') return { label: '证据不足', tone: 'muted', dashed: '4 3' };
+  return null;
+}
+
+function trajectoryStyle(traj) {
+  if (traj === 'deepening') return { label: '深化', tone: 'strong', topStroke: AXIS_STRONG, topWidth: 2, bg: SURFACE, ink: INK, dashed: '' };
+  if (traj === 'stable') return { label: '稳态', tone: 'neutral', topStroke: BAR_CONTRAST, topWidth: 1.5, bg: SURFACE, ink: INK_SECONDARY, dashed: '' };
+  if (traj === 'fragile') return { label: '脆弱波动', tone: 'accent', topStroke: ACCENT, topWidth: 1.5, bg: ACCENT_SOFT, ink: ACCENT, dashed: '' };
+  if (traj === 'fracturing') return { label: '裂变/疏离', tone: 'accent', topStroke: ACCENT, topWidth: 1.5, bg: ACCENT_SOFT, ink: ACCENT, dashed: '4 3' };
+  return null;
+}
+
+function splitBilingualForm(form) {
+  const m = String(form ?? '').trim().match(/^(.+?)[（(]([^）)]+)[）)]$/);
+  if (m) return { primary: m[2].trim(), secondary: m[1].trim() };
+  return { primary: String(form ?? '').trim(), secondary: '' };
+}
+
 function chunkBalanced(items, maxPerRow = 3) {
   const list = Array.isArray(items) ? items : [];
   const n = list.length;
@@ -615,8 +641,9 @@ function renderNeedscopeSvg(markers) {
 
   const labelMode = crowded ? 'numbered-legend' : 'inline-callout';
 
-  // Unit-vector dashed #AE3A28 migration arrow from experience/intent to desired
+  // Unit-vector dashed #AE3A28 migration arrow from experience/intent to desired (ONLY when desired marker exists)
   const desiredPt = plotted.find((p) => p.m.role === 'desired');
+  const hasDesiredMarker = Boolean(desiredPt);
   const originPt = plotted.find((p) => p.m.role === 'consumer_experience') ?? plotted.find((p) => p.m.role === 'brand_intent');
   let migrationArrowSvg = '';
   if (desiredPt && originPt && Math.hypot(desiredPt.x - originPt.x, desiredPt.y - originPt.y) > 32) {
@@ -706,7 +733,16 @@ function renderNeedscopeSvg(markers) {
     inlineLabelsSvg,
 
     svgRule({ x1: legX, y1: 18, x2: legRight, y2: 18, stroke: AXIS_STRONG, width: 1.5 }),
-    svgText({ x: legX, y: 39, text: '定位节点说明（◆ 目标迁移 / ● 消费体验 / ■ 品牌意图 / ○ 竞品）', size: 11.5, weight: '700', fill: INK_MUTED }),
+    svgText({
+      x: legX,
+      y: 39,
+      text: hasDesiredMarker
+        ? '定位节点说明（◆ 目标迁移 / ● 消费体验 / ■ 品牌意图 / ○ 竞品）'
+        : '定位节点说明（● 消费体验 / ■ 品牌意图 / ○ 竞品参照）',
+      size: 11.5,
+      weight: '700',
+      fill: INK_MUTED,
+    }),
     legendItemsSvg,
   ].join('\n    ');
 
@@ -716,7 +752,10 @@ function renderNeedscopeSvg(markers) {
     height: totalH,
     ariaLabel: 'NeedScope 二维情感定位极坐标图',
     title: 'NeedScope 二维情感定位极坐标图',
-    attrs: { 'data-label-mode': labelMode },
+    attrs: {
+      'data-label-mode': labelMode,
+      'data-has-desired': hasDesiredMarker ? 'true' : 'false',
+    },
     defs,
     body,
   });
@@ -930,10 +969,20 @@ function renderTbwaBridgeSvg(dp) {
 }
 
 // ============================================================================
-// 5. LEVI-STRAUSS: Binary Opposition Axis + Mediator + ALL Trend Hypotheses
+// 5. CULTURAL SEMIOTICS (method: "levi-strauss"):
+//    Band 1: Binary Opposition Axis + Mediator & Canonical Transformation
+//    Band 2 (optional): Greimas & Floch Semiotic Square (S1, S2, ~S2, ~S1)
+//    Band 3 (optional): Raymond Williams RDE Cultural Evolution Band
+//    Band 4: ALL Trend Hypotheses (Generative Provocation, zero truncation)
 // ============================================================================
 
-function renderLeviStraussSvg(opp, tr, hypotheses) {
+function renderLeviStraussSvg(visual, { evidenceById = new Map() } = {}) {
+  const opp = visual.opposition;
+  const tr = visual.transformation;
+  const hypotheses = visual.trend_hypotheses;
+  const semioticSquare = visual.semiotic_square ?? null;
+  const rdeCodes = visual.rde_codes ?? null;
+
   const width = 860;
   const padX = 4;
   const rightX = width - 4;
@@ -968,13 +1017,199 @@ function renderLeviStraussSvg(opp, tr, hypotheses) {
   const formulaH = linesHeight(formulaLines, 13.5, 1.4);
   const expH = linesHeight(expLines, 12.5, 1.45);
   const medH = 18 + medHeaderH + 8 + formulaH + 8 + expH + 18;
-  const medBottomY = medY + medH;
+  let spineBottomY = medY + medH;
 
-  // Render ALL provided trend hypotheses cleanly across balanced rows (ZERO .slice(0, 3) truncation!)
+  // Band 2 (optional): Greimas & Floch Semiotic Square (0px sharp Swiss geometry)
+  let squareSvg = '';
+  if (semioticSquare) {
+    const sqFrameY = spineBottomY + 24;
+    const sqInnerX = padX + 14;
+    const sqCardW = 248;
+    const sqLeftX = 48;
+    const sqRightX = width - 48 - sqCardW;
+    const sqLeftRight = sqLeftX + sqCardW;
+    const sqRightLeft = sqRightX;
+    const sqLeftCx = sqLeftX + Math.round(sqCardW / 2);
+    const sqRightCx = sqRightX + Math.round(sqCardW / 2);
+
+    const topRowY = sqFrameY + 40;
+    const s1Lines = wrapSvgLines(semioticSquare.s1, sqCardW - 28, 13.5, 3);
+    const s2Lines = wrapSvgLines(semioticSquare.s2, sqCardW - 28, 13.5, 3);
+    const topCardH = Math.max(
+      70,
+      30 + Math.max(linesHeight(s1Lines, 13.5, 1.38), linesHeight(s2Lines, 13.5, 1.38)) + 14,
+    );
+
+    const midGapY = 86;
+    const yTopBot = topRowY + topCardH;
+    const botRowY = yTopBot + midGapY;
+    const midCorridorY = yTopBot + Math.round(midGapY / 2);
+
+    const notS2Lines = wrapSvgLines(semioticSquare.not_s2, sqCardW - 28, 13, 3);
+    const notS1Lines = wrapSvgLines(semioticSquare.not_s1, sqCardW - 28, 13, 3);
+    const botCardH = Math.max(
+      70,
+      30 + Math.max(linesHeight(notS2Lines, 13, 1.38), linesHeight(notS1Lines, 13, 1.38)) + 14,
+    );
+
+    const topMidY = topRowY + Math.round(topCardH / 2);
+    const botMidY = botRowY + Math.round(botCardH / 2);
+
+    let wsSvg = '';
+    let sqContentBottom = botRowY + botCardH + 16;
+    if (semioticSquare.white_space_note) {
+      const wsY = botRowY + botCardH + 16;
+      const wsW = rightX - padX - 28;
+      const wsLines = wrapSvgLines(`定位空白推演：${semioticSquare.white_space_note}`, wsW - 28, 12.5, 3);
+      const wsH = Math.max(44, linesHeight(wsLines, 12.5, 1.44) + 20);
+      wsSvg = `<g>
+        ${svgBlock({ x: sqInnerX, y: wsY, width: wsW, height: wsH, fill: ACCENT_SOFT })}
+        ${svgRule({ x1: sqInnerX, y1: wsY, x2: sqInnerX + wsW, y2: wsY, stroke: ACCENT, width: 1, dashed: '4 3' })}
+        ${svgRule({ x1: sqInnerX, y1: wsY + wsH, x2: sqInnerX + wsW, y2: wsY + wsH, stroke: RULE_SUBTLE, width: 1 })}
+        ${renderSvgTextLines({ x: sqInnerX + 14, topY: wsY + 10, lines: wsLines, fontSize: 12.5, lineHeight: 1.44, fill: INK, fontWeight: '600' })}
+      </g>`;
+      sqContentBottom = wsY + wsH + 14;
+    }
+
+    const sqFrameH = sqContentBottom - sqFrameY;
+    const drawPoleCard = ({ x, y, w, h, tag, lines, fill, topStroke, topWidth, dashed = '', tagFill, textFill, fontSize }) => `<g>
+      ${svgBlock({ x, y, width: w, height: h, fill })}
+      ${svgRule({ x1: x, y1: y, x2: x + w, y2: y, stroke: topStroke, width: topWidth, dashed })}
+      ${svgRule({ x1: x, y1: y + h, x2: x + w, y2: y + h, stroke: RULE_SUBTLE, width: 1 })}
+      ${svgText({ x: x + 14, y: y + 20, text: tag, size: 11, weight: '700', fill: tagFill, family: FONT_MONO })}
+      ${renderSvgTextLines({ x: x + 14, topY: y + 30, lines, fontSize, lineHeight: 1.38, fill: textFill, fontWeight: '700', fontFamily: FONT_DISPLAY })}
+    </g>`;
+
+    squareSvg = `<g data-band="semiotic-square">
+      ${svgRule({ x1: cx, y1: spineBottomY, x2: cx, y2: sqFrameY, stroke: ACCENT, width: 1.6 })}
+      ${svgBlock({ x: padX, y: sqFrameY, width: rightX - padX, height: sqFrameH, fill: SURFACE })}
+      ${svgRule({ x1: padX, y1: sqFrameY, x2: rightX, y2: sqFrameY, stroke: AXIS_STRONG, width: 1.5 })}
+      ${svgRule({ x1: padX, y1: sqFrameY + sqFrameH, x2: rightX, y2: sqFrameY + sqFrameH, stroke: RULE_SUBTLE, width: 1 })}
+      ${svgText({ x: sqInnerX, y: sqFrameY + 23, text: '符号学四极矩阵 · Greimas 四极逻辑', size: 11.5, weight: '800', fill: ACCENT })}
+      ${svgText({ x: rightX - 14, y: sqFrameY + 23, text: '实线＝对立 · 虚线对角＝矛盾 · 点线竖边＝蕴含', size: 11, weight: '600', fill: INK_MUTED, anchor: 'end' })}
+
+      ${svgRule({ x1: sqLeftRight + 5, y1: topMidY, x2: sqRightLeft - 5, y2: topMidY, stroke: ACCENT, width: 1.6 })}
+      <path d="M${sqLeftRight + 11} ${topMidY - 4} L${sqLeftRight + 4} ${topMidY} L${sqLeftRight + 11} ${topMidY + 4}" fill="none" stroke="${ACCENT}" stroke-width="1.4"/>
+      <path d="M${sqRightLeft - 11} ${topMidY - 4} L${sqRightLeft - 4} ${topMidY} L${sqRightLeft - 11} ${topMidY + 4}" fill="none" stroke="${ACCENT}" stroke-width="1.4"/>
+      ${svgBlock({ x: cx - 58, y: topMidY - 12, width: 116, height: 24, fill: ACCENT_SOFT, stroke: ACCENT, strokeWidth: 1 })}
+      ${svgText({ x: cx, y: topMidY + 4, text: '对立 S1 ↔ S2', size: 11, weight: '700', fill: ACCENT, anchor: 'middle' })}
+
+      ${svgRule({ x1: sqLeftRight - 4, y1: yTopBot - 4, x2: sqRightLeft + 4, y2: botRowY + 4, stroke: ACCENT, width: 1.3, dashed: '5 4' })}
+      ${svgRule({ x1: sqRightLeft + 4, y1: yTopBot - 4, x2: sqLeftRight - 4, y2: botRowY + 4, stroke: ACCENT, width: 1.3, dashed: '5 4' })}
+      ${svgBlock({ x: cx - 58, y: midCorridorY - 12, width: 116, height: 24, fill: SURFACE, stroke: ACCENT, strokeWidth: 1, dashed: '4 3' })}
+      ${svgText({ x: cx, y: midCorridorY + 4, text: '矛盾否定对角线', size: 11, weight: '700', fill: ACCENT, anchor: 'middle' })}
+
+      ${svgRule({ x1: sqLeftCx, y1: botRowY - 3, x2: sqLeftCx, y2: yTopBot + 6, stroke: BAR_CONTRAST, width: 1.4, dashed: '2 3' })}
+      <path d="M${sqLeftCx - 4} ${yTopBot + 11} L${sqLeftCx} ${yTopBot + 4} L${sqLeftCx + 4} ${yTopBot + 11}" fill="none" stroke="${BAR_CONTRAST}" stroke-width="1.4"/>
+      ${svgBlock({ x: sqLeftCx - 60, y: midCorridorY - 12, width: 120, height: 24, fill: SURFACE, stroke: RULE_SUBTLE, strokeWidth: 1 })}
+      ${svgText({ x: sqLeftCx, y: midCorridorY + 4, text: '蕴含 ~S2 → S1', size: 11, weight: '600', fill: INK_SECONDARY, anchor: 'middle', family: FONT_MONO })}
+
+      ${svgRule({ x1: sqRightCx, y1: botRowY - 3, x2: sqRightCx, y2: yTopBot + 6, stroke: BAR_CONTRAST, width: 1.4, dashed: '2 3' })}
+      <path d="M${sqRightCx - 4} ${yTopBot + 11} L${sqRightCx} ${yTopBot + 4} L${sqRightCx + 4} ${yTopBot + 11}" fill="none" stroke="${BAR_CONTRAST}" stroke-width="1.4"/>
+      ${svgBlock({ x: sqRightCx - 60, y: midCorridorY - 12, width: 120, height: 24, fill: SURFACE, stroke: RULE_SUBTLE, strokeWidth: 1 })}
+      ${svgText({ x: sqRightCx, y: midCorridorY + 4, text: '蕴含 ~S1 → S2', size: 11, weight: '600', fill: INK_SECONDARY, anchor: 'middle', family: FONT_MONO })}
+
+      ${svgRule({ x1: sqLeftRight + 5, y1: botMidY, x2: sqRightLeft - 5, y2: botMidY, stroke: BAR_NEUTRAL, width: 1.2, dashed: '4 4' })}
+      ${svgBlock({ x: cx - 64, y: botMidY - 12, width: 128, height: 24, fill: SURFACE_SUBTLE, stroke: RULE_SUBTLE, strokeWidth: 1 })}
+      ${svgText({ x: cx, y: botMidY + 4, text: '次对立 ~S2 ↔ ~S1', size: 11, weight: '600', fill: INK_MUTED, anchor: 'middle', family: FONT_MONO })}
+
+      ${drawPoleCard({ x: sqLeftX, y: topRowY, w: sqCardW, h: topCardH, tag: 'S1 · 正项', lines: s1Lines, fill: ACCENT_SOFT, topStroke: ACCENT, topWidth: 2, tagFill: ACCENT, textFill: INK, fontSize: 13.5 })}
+      ${drawPoleCard({ x: sqRightX, y: topRowY, w: sqCardW, h: topCardH, tag: 'S2 · 对立项', lines: s2Lines, fill: SURFACE_SUBTLE, topStroke: AXIS_STRONG, topWidth: 1.5, tagFill: INK_SECONDARY, textFill: INK, fontSize: 13.5 })}
+      ${drawPoleCard({ x: sqLeftX, y: botRowY, w: sqCardW, h: botCardH, tag: '~S2 · 非对立项', lines: notS2Lines, fill: SURFACE, topStroke: ACCENT, topWidth: 1.5, dashed: '4 3', tagFill: ACCENT, textFill: INK_SECONDARY, fontSize: 13 })}
+      ${drawPoleCard({ x: sqRightX, y: botRowY, w: sqCardW, h: botCardH, tag: '~S1 · 非正项', lines: notS1Lines, fill: SURFACE, topStroke: BAR_CONTRAST, topWidth: 1.5, dashed: '4 3', tagFill: INK_MUTED, textFill: INK_SECONDARY, fontSize: 13 })}
+      ${wsSvg}
+    </g>`;
+
+    spineBottomY = sqFrameY + sqFrameH;
+  }
+
+  // Band 3 (optional): Raymond Williams RDE Cultural Evolution Band (0px sharp Swiss geometry)
+  let rdeSvg = '';
+  if (rdeCodes) {
+    const rdeFrameY = spineBottomY + 24;
+    const innerX = padX + 14;
+    const arrowGap = 26;
+    const colW = Math.floor((rightX - padX - 28 - arrowGap * 2) / 3);
+    const rdeTopY = rdeFrameY + 40;
+
+    const rdeStages = [
+      { key: 'residual', eyebrow: '01 · 残余文化代码', bg: SURFACE_SUBTLE, topStroke: BAR_CONTRAST, topW: 1.5, eyebrowInk: INK_MUTED, codeInk: INK_SECONDARY, handleInk: INK_MUTED },
+      { key: 'dominant', eyebrow: '02 · 主导文化代码', bg: SURFACE, topStroke: AXIS_STRONG, topW: 1.5, eyebrowInk: INK, codeInk: INK_SECONDARY, handleInk: INK_SECONDARY },
+      { key: 'emergent', eyebrow: '03 · 新兴文化代码', bg: ACCENT_SOFT, topStroke: ACCENT, topW: 2, eyebrowInk: ACCENT, codeInk: INK, handleInk: ACCENT },
+    ];
+
+    const preparedRde = rdeStages.map((st) => {
+      const data = rdeCodes[st.key];
+      const labelLines = wrapSvgLines(data.label, colW - 26, 14, 2);
+      const codeLineGroups = (data.codes ?? []).slice(0, 4).map((c) => wrapSvgLines(`· ${c}`, colW - 26, 12, 2));
+      const handles = renderHandleInlineMd(data.evidence_ids, evidenceById);
+
+      let innerH = 30 + linesHeight(labelLines, 14, 1.35) + 16;
+      for (const grp of codeLineGroups) {
+        innerH += linesHeight(grp, 12, 1.42) + 6;
+      }
+      if (handles) innerH += 24;
+      innerH += 12;
+      return { st, data, labelLines, codeLineGroups, handles, h: innerH };
+    });
+
+    const rdeCardH = Math.max(122, ...preparedRde.map((p) => p.h));
+    const rdeMidY = rdeTopY + Math.round(rdeCardH / 2);
+
+    const rdeCardsSvg = preparedRde.map((p, idx) => {
+      const x = innerX + idx * (colW + arrowGap);
+      const labelTop = rdeTopY + 30;
+      const dividerY = labelTop + linesHeight(p.labelLines, 14, 1.35) + 7;
+      let yCursor = dividerY + 9;
+      const codesSvgParts = [];
+      for (const grp of p.codeLineGroups) {
+        codesSvgParts.push(renderSvgTextLines({ x: x + 13, topY: yCursor, lines: grp, fontSize: 12, lineHeight: 1.42, fill: p.st.codeInk }));
+        yCursor += linesHeight(grp, 12, 1.42) + 6;
+      }
+      const handleSvg = p.handles
+        ? svgText({ x: x + 13, y: rdeTopY + rdeCardH - 12, text: p.handles, size: 11, weight: '600', fill: p.st.handleInk, family: FONT_MONO })
+        : '';
+
+      const arrowCol = idx === 1 ? ACCENT : BAR_CONTRAST;
+      const arrowSvg = idx < 2
+        ? `<g>
+            ${svgRule({ x1: x + colW + 4, y1: rdeMidY, x2: x + colW + arrowGap - 5, y2: rdeMidY, stroke: arrowCol, width: 1.5 })}
+            <path d="M${x + colW + arrowGap - 10} ${rdeMidY - 4.5} L${x + colW + arrowGap - 3} ${rdeMidY} L${x + colW + arrowGap - 10} ${rdeMidY + 4.5}" fill="none" stroke="${arrowCol}" stroke-width="1.5"/>
+          </g>`
+        : '';
+
+      return `<g>
+        ${svgBlock({ x, y: rdeTopY, width: colW, height: rdeCardH, fill: p.st.bg })}
+        ${svgRule({ x1: x, y1: rdeTopY, x2: x + colW, y2: rdeTopY, stroke: p.st.topStroke, width: p.st.topW })}
+        ${svgRule({ x1: x, y1: rdeTopY + rdeCardH, x2: x + colW, y2: rdeTopY + rdeCardH, stroke: RULE_SUBTLE, width: 1 })}
+        ${svgText({ x: x + 13, y: rdeTopY + 20, text: p.st.eyebrow, size: 11.5, weight: '700', fill: p.st.eyebrowInk })}
+        ${renderSvgTextLines({ x: x + 13, topY: labelTop, lines: p.labelLines, fontSize: 14, lineHeight: 1.35, fill: INK, fontWeight: '800', fontFamily: FONT_DISPLAY })}
+        ${svgRule({ x1: x + 13, y1: dividerY, x2: x + colW - 13, y2: dividerY, stroke: GRID_HAIRLINE, width: 1 })}
+        ${codesSvgParts.join('\n        ')}
+        ${handleSvg}
+        ${arrowSvg}
+      </g>`;
+    }).join('\n      ');
+
+    const rdeFrameH = (rdeTopY + rdeCardH + 16) - rdeFrameY;
+    rdeSvg = `<g data-band="rde-codes">
+      ${svgRule({ x1: cx, y1: spineBottomY, x2: cx, y2: rdeFrameY, stroke: ACCENT, width: 1.6 })}
+      ${svgBlock({ x: padX, y: rdeFrameY, width: rightX - padX, height: rdeFrameH, fill: SURFACE })}
+      ${svgRule({ x1: padX, y1: rdeFrameY, x2: rightX, y2: rdeFrameY, stroke: AXIS_STRONG, width: 1.5 })}
+      ${svgRule({ x1: padX, y1: rdeFrameY + rdeFrameH, x2: rightX, y2: rdeFrameY + rdeFrameH, stroke: RULE_SUBTLE, width: 1 })}
+      ${svgText({ x: innerX, y: rdeFrameY + 23, text: '文化演进三阶代码 · Raymond Williams', size: 11.5, weight: '800', fill: ACCENT })}
+      ${svgText({ x: rightX - 14, y: rdeFrameY + 23, text: '残余（活态余韵）→ 主导（当前共识）→ 新兴（边缘萌芽）', size: 11, weight: '600', fill: INK_MUTED, anchor: 'end' })}
+      ${rdeCardsSvg}
+    </g>`;
+
+    spineBottomY = rdeFrameY + rdeFrameH;
+  }
+
+  // Band 4: Render ALL provided trend hypotheses cleanly across balanced rows (ZERO .slice(0, 3) truncation!)
   const hypRows = chunkBalanced(hypotheses, 3);
   const bGap = 16;
-  const trunkY = medBottomY + 18;
-  let curY = medBottomY + 34;
+  const trunkY = spineBottomY + 18;
+  let curY = spineBottomY + 34;
   let seq = 0;
 
   const branchParts = [];
@@ -1000,7 +1235,7 @@ function renderLeviStraussSvg(opp, tr, hypotheses) {
       const topStroke = isHigh ? ACCENT : isLow ? BAR_NEUTRAL : AXIS_STRONG;
       const topDash = isLow ? '4 3' : '';
       const connector = rowIdx === 0
-        ? `<path d="M${cx} ${medBottomY} L${cx} ${trunkY} L${bcx} ${trunkY} L${bcx} ${curY}" fill="none" stroke="${AXIS_STRONG}" stroke-width="1.2"/>
+        ? `<path d="M${cx} ${spineBottomY} L${cx} ${trunkY} L${bcx} ${trunkY} L${bcx} ${curY}" fill="none" stroke="${AXIS_STRONG}" stroke-width="1.2"/>
            ${svgBlock({ x: bcx - 3, y: curY - 3, width: 6, height: 6, fill: ACCENT })}`
         : '';
 
@@ -1009,7 +1244,7 @@ function renderLeviStraussSvg(opp, tr, hypotheses) {
         ${svgBlock({ x: bx, y: curY, width: bW, height: rowH, fill: isLow ? SURFACE_SUBTLE : SURFACE })}
         ${svgRule({ x1: bx, y1: curY, x2: bx + bW, y2: curY, stroke: topStroke, width: isHigh ? 2 : 1.5, dashed: topDash })}
         ${svgRule({ x1: bx, y1: curY + rowH, x2: bx + bW, y2: curY + rowH, stroke: RULE_SUBTLE, width: 1 })}
-        ${svgText({ x: bx + 11, y: curY + 21, text: `趋势假设 ${String(p.idxNum).padStart(2, '0')} · 置信度：${p.h.confidence}`, size: 11.5, weight: '700', fill: isHigh ? ACCENT : INK_MUTED })}
+        ${svgText({ x: bx + 11, y: curY + 21, text: `激发性假说 ${String(p.idxNum).padStart(2, '0')} · 置信度：${p.h.confidence}`, size: 11, weight: '700', fill: isHigh ? ACCENT : INK_MUTED })}
         ${renderSvgTextLines({ x: bx + 11, topY: curY + 32, lines: p.tLines, fontSize: 13.5, lineHeight: 1.36, fill: INK, fontWeight: '800', fontFamily: FONT_DISPLAY })}
         ${renderSvgTextLines({ x: bx + 11, topY: curY + 32 + p.tH + 8, lines: p.sLines, fontSize: 12, lineHeight: 1.42, fill: INK_SECONDARY })}
       </g>`);
@@ -1045,15 +1280,23 @@ function renderLeviStraussSvg(opp, tr, hypotheses) {
     renderSvgTextLines({ x: medX + 22, topY: medY + 14 + medHeaderH + 8, lines: formulaLines, fontSize: 13.5, lineHeight: 1.4, fill: INVERSE_TEXT, fontWeight: '700', fontFamily: FONT_MONO }),
     renderSvgTextLines({ x: medX + 22, topY: medY + 14 + medHeaderH + 8 + formulaH + 8, lines: expLines, fontSize: 12.5, lineHeight: 1.45, fill: INVERSE_MUTED }),
 
+    squareSvg,
+    rdeSvg,
     ...branchParts,
-  ].join('\n    ');
+  ].filter(Boolean).join('\n    ');
+
+  const svgTitle = `文化符号与趋势推演拓扑图（二元转换${semioticSquare ? ' · 符号学四极' : ''}${rdeCodes ? ' · RDE 演进' : ''}）`;
 
   return wrapMethodSvg({
     diagramId: 'levi-strauss-topology',
     width,
     height: curY + 4,
-    ariaLabel: 'Lévi-Strauss 二元对立与中介转换拓扑图',
-    title: 'Lévi-Strauss 二元对立与中介转换拓扑图',
+    ariaLabel: svgTitle,
+    title: svgTitle,
+    attrs: {
+      ...(semioticSquare ? { 'data-has-semiotic-square': 'true' } : {}),
+      ...(rdeCodes ? { 'data-has-rde': 'true' } : {}),
+    },
     body,
   });
 }
@@ -1062,7 +1305,7 @@ function renderLeviStraussSvg(opp, tr, hypotheses) {
 // 6. JOBS & VALUE CHAIN: JTBD 3-Stage Progression + Borderless A-C-V Ladder
 // ============================================================================
 
-function renderJobsAcvSvg(visual) {
+function renderJobsAcvSvg(visual, evidenceById = new Map()) {
   const width = 860;
   const padX = 4;
   const rightX = width - 4;
@@ -1116,7 +1359,7 @@ function renderJobsAcvSvg(visual) {
     </g>`;
   }).join('\n    ');
 
-  // Part B: A -> C -> V Laddering Chains
+  // Part B: A -> C [-> V] Laddering Chains (honest 2-step A->C when value omitted/null)
   const acvHeaderY = topY + stageH + 34;
   const badgeColW = 94;
   const colGap = 28;
@@ -1130,20 +1373,23 @@ function renderJobsAcvSvg(visual) {
   let curY = acvHeaderY + 18;
   const chainSvgs = visual.acv_chains.map((chain, idx) => {
     const isExplicit = chain.chain_type === 'explicit';
+    const hasVal = hasNonEmptyText(chain.value);
     const aLines = wrapSvgLines(chain.attribute, nodeW - 20, 12.5, 3);
     const cLines = wrapSvgLines(chain.consequence, nodeW - 20, 12.5, 3);
-    const vLines = wrapSvgLines(chain.value, nodeW - 20, 12.5, 3);
+    const vLines = hasVal ? wrapSvgLines(chain.value, nodeW - 20, 12.5, 3) : [];
     const rowH = Math.max(
       62,
       linesHeight(aLines, 12.5, 1.42) + 22,
       linesHeight(cLines, 12.5, 1.42) + 22,
-      linesHeight(vLines, 12.5, 1.42) + 22,
+      hasVal ? linesHeight(vLines, 12.5, 1.42) + 22 : 58,
     );
     const midY = curY + Math.round(rowH / 2);
     const linkColor = isExplicit ? AXIS_STRONG : INK_MUTED;
     const dash = isExplicit ? '' : '5 4';
     const chainSeq = String(idx + 1).padStart(2, '0');
-    const badgeLabel = isExplicit ? '显式链' : '聚合假设';
+    const badgeLabel = hasVal
+      ? (isExplicit ? '显式链' : '聚合假设')
+      : (isExplicit ? '显式 A→C' : '假设 A→C');
 
     const linkArrow = (x1, x2) => `<g>
       ${svgRule({ x1: x1 + 3, y1: midY, x2: x2 - 4, y2: midY, stroke: linkColor, width: 1.5, dashed: dash })}
@@ -1151,6 +1397,17 @@ function renderJobsAcvSvg(visual) {
     </g>`;
 
     const cellFrame = (x, isValue) => {
+      if (isValue && isExplicit) {
+        return [
+          svgBlock({ x, y: curY, width: nodeW, height: rowH, fill: ACCENT_SOFT }),
+          svgRule({ x1, y1: curY, x2: x + nodeW, y2: curY, stroke: ACCENT, width: 2 }).replace('x1=""', `x1="${x}"`),
+        ];
+      }
+      return null;
+    };
+    void cellFrame;
+
+    const renderNodeBox = (x, isValue) => {
       if (isValue && isExplicit) {
         return [
           svgBlock({ x, y: curY, width: nodeW, height: rowH, fill: ACCENT_SOFT }),
@@ -1172,6 +1429,17 @@ function renderJobsAcvSvg(visual) {
       ].join('\n      ');
     };
 
+    const valueStepSvg = hasVal
+      ? `${linkArrow(colX[1] + nodeW, colX[2])}
+      ${renderNodeBox(colX[2], true)}
+      ${renderSvgTextLines({ x: colX[2] + 10, topY: curY + 11, lines: vLines, fontSize: 12.5, lineHeight: 1.42, fill: isExplicit ? INK : INK_SECONDARY, fontWeight: isExplicit ? '700' : '500' })}`
+      : `${svgRule({ x1: colX[1] + nodeW + 3, y1: midY, x2: colX[2] - 3, y2: midY, stroke: BAR_NEUTRAL, width: 1.2, dashed: '4 4' })}
+      ${svgBlock({ x: colX[2], y: curY, width: nodeW, height: rowH, fill: SURFACE_SUBTLE })}
+      ${svgRule({ x1: colX[2], y1: curY, x2: colX[2] + nodeW, y2: curY, stroke: BAR_NEUTRAL, width: 1, dashed: '4 3' })}
+      ${svgRule({ x1: colX[2], y1: curY + rowH, x2: colX[2] + nodeW, y2: curY + rowH, stroke: RULE_SUBTLE, width: 1 })}
+      ${svgText({ x: colX[2] + Math.round(nodeW / 2), y: midY - 4, text: '双段链 A → C', size: 11, weight: '700', fill: INK_MUTED, anchor: 'middle', family: FONT_MONO })}
+      ${svgText({ x: colX[2] + Math.round(nodeW / 2), y: midY + 14, text: '个人价值待验证', size: 12, weight: '600', fill: INK_MUTED, anchor: 'middle' })}`;
+
     const block = `<g>
       ${svgBlock({ x: padX, y: curY, width: badgeColW, height: rowH, fill: isExplicit ? SURFACE : SURFACE_SUBTLE })}
       ${svgRule({ x1: padX, y1: curY, x2: padX + badgeColW, y2: curY, stroke: isExplicit ? AXIS_STRONG : BAR_NEUTRAL, width: isExplicit ? 1.5 : 1, dashed: dash })}
@@ -1179,20 +1447,141 @@ function renderJobsAcvSvg(visual) {
       ${svgText({ x: padX + 10, y: midY - 2, text: `链路 ${chainSeq}`, size: 11.5, weight: '800', fill: isExplicit ? INK : INK_MUTED })}
       ${svgText({ x: padX + 10, y: midY + 15, text: badgeLabel, size: 11.5, weight: '600', fill: isExplicit ? ACCENT : INK_MUTED })}
 
-      ${cellFrame(colX[0], false)}
+      ${renderNodeBox(colX[0], false)}
       ${renderSvgTextLines({ x: colX[0] + 10, topY: curY + 11, lines: aLines, fontSize: 12.5, lineHeight: 1.42, fill: INK })}
       ${linkArrow(colX[0] + nodeW, colX[1])}
 
-      ${cellFrame(colX[1], false)}
+      ${renderNodeBox(colX[1], false)}
       ${renderSvgTextLines({ x: colX[1] + 10, topY: curY + 11, lines: cLines, fontSize: 12.5, lineHeight: 1.42, fill: INK })}
-      ${linkArrow(colX[1] + nodeW, colX[2])}
-
-      ${cellFrame(colX[2], true)}
-      ${renderSvgTextLines({ x: colX[2] + 10, topY: curY + 11, lines: vLines, fontSize: 12.5, lineHeight: 1.42, fill: isExplicit ? INK : INK_SECONDARY, fontWeight: isExplicit ? '700' : '500' })}
+      ${valueStepSvg}
     </g>`;
     curY += rowH + 12;
     return block;
   }).join('\n    ');
+
+  // Part C (Optional): Moesta & Spiek Four Forces of Progress Tug-of-War Balance Band (0px Swiss geometry)
+  let fourForcesSvg = '';
+  if (visual.four_forces) {
+    const ff = visual.four_forces;
+    const dividerY = curY + 10;
+    const headerY = dividerY + 24;
+    const colLabelY = headerY + 24;
+    const cardW = 340;
+    const leftX = padX;
+    const rightColX = rightX - cardW;
+    const axisX = Math.round(width / 2);
+
+    const prepForce = (force, cfg) => {
+      const st = forceStrengthStyle(force.strength);
+      const handles = renderHandleInlineMd(force.evidence_ids, evidenceById);
+      const sumLines = wrapSvgLines(force.summary, cardW - 28, 12.5, 4);
+      const sumH = linesHeight(sumLines, 12.5, 1.42);
+      const h = Math.max(82, 34 + sumH + (handles ? 24 : 12));
+      return { ...cfg, force, st, handles, sumLines, sumH, h };
+    };
+
+    const pushCard = prepForce(ff.push, {
+      code: '现状推力（Push）',
+      fill: SURFACE,
+      topStroke: AXIS_STRONG,
+      topW: 2,
+      labelInk: INK,
+    });
+    const anxCard = prepForce(ff.anxiety, {
+      code: '新方案焦虑（Anxiety）',
+      fill: ACCENT_SOFT,
+      topStroke: ACCENT,
+      topW: 2,
+      labelInk: ACCENT,
+    });
+    const pullCard = prepForce(ff.pull, {
+      code: '新方案拉力（Pull）',
+      fill: SURFACE,
+      topStroke: AXIS_STRONG,
+      topW: 1.5,
+      labelInk: INK,
+    });
+    const habitCard = prepForce(ff.habit, {
+      code: '既有习惯惯性（Habit）',
+      fill: SURFACE_SUBTLE,
+      topStroke: BAR_CONTRAST,
+      topW: 1.5,
+      labelInk: INK_SECONDARY,
+    });
+
+    const row1Y = colLabelY + 12;
+    const row1H = Math.max(pushCard.h, anxCard.h);
+    const rowGap = 36;
+    const row2Y = row1Y + row1H + rowGap;
+    const row2H = Math.max(pullCard.h, habitCard.h);
+    const axisTopY = row1Y + 4;
+    const axisBotY = row2Y + row2H - 4;
+    const r1MidY = row1Y + Math.round(row1H / 2);
+    const r2MidY = row2Y + Math.round(row2H / 2);
+    const threshBoxY = row1Y + row1H + Math.round((rowGap - 24) / 2);
+
+    const renderForceCard = (card, x, y, boxH) => {
+      const dashed = card.st?.dashed ?? '';
+      const stText = card.st ? `强度：${card.st.label}` : '';
+      return `<g>
+        ${svgBlock({ x, y, width: cardW, height: boxH, fill: card.fill })}
+        ${svgRule({ x1: x, y1: y, x2: x + cardW, y2: y, stroke: card.topStroke, width: card.topW, dashed })}
+        ${svgRule({ x1: x, y1: y + boxH, x2: x + cardW, y2: y + boxH, stroke: RULE_SUBTLE, width: 1 })}
+        ${svgText({ x: x + 14, y: y + 22, text: card.code, size: 11.5, weight: '800', fill: card.labelInk })}
+        ${stText ? svgText({ x: x + cardW - 14, y: y + 22, text: stText, size: 11, weight: '700', fill: INK_MUTED, anchor: 'end' }) : ''}
+        ${renderSvgTextLines({ x: x + 14, topY: y + 34, lines: card.sumLines, fontSize: 12.5, lineHeight: 1.42, fill: INK })}
+        ${card.handles ? svgText({ x: x + 14, y: y + boxH - 10, text: card.handles, size: 11, weight: '600', fill: INK_MUTED, family: FONT_MONO }) : ''}
+      </g>`;
+    };
+
+    const driveArrow = (y) => `<g>
+      ${svgRule({ x1: leftX + cardW + 4, y1: y, x2: axisX - 10, y2: y, stroke: AXIS_STRONG, width: 1.6 })}
+      <path d="M${axisX - 16} ${y - 4} L${axisX - 8} ${y} L${axisX - 16} ${y + 4}" fill="none" stroke="${AXIS_STRONG}" stroke-width="1.5"/>
+    </g>`;
+    const resistArrow = (y) => `<g>
+      ${svgRule({ x1: rightColX - 4, y1: y, x2: axisX + 10, y2: y, stroke: ACCENT, width: 1.6 })}
+      <path d="M${axisX + 16} ${y - 4} L${axisX + 8} ${y} L${axisX + 16} ${y + 4}" fill="none" stroke="${ACCENT}" stroke-width="1.5"/>
+    </g>`;
+
+    let verdictSvg = '';
+    curY = row2Y + row2H + 14;
+    if (hasNonEmptyText(ff.switching_verdict)) {
+      const vLines = wrapSvgLines(`切换临界判别：${ff.switching_verdict}`, rightX - padX - 28, 12.5, 3);
+      const vH = Math.max(44, linesHeight(vLines, 12.5, 1.44) + 20);
+      verdictSvg = `<g>
+        ${svgBlock({ x: padX, y: curY, width: rightX - padX, height: vH, fill: SURFACE_SUBTLE })}
+        ${svgRule({ x1: padX, y1: curY, x2: rightX, y2: curY, stroke: AXIS_STRONG, width: 1, dashed: '4 3' })}
+        ${svgRule({ x1: padX, y1: curY + vH, x2: rightX, y2: curY + vH, stroke: RULE_SUBTLE, width: 1 })}
+        ${renderSvgTextLines({ x: padX + 14, topY: curY + 10, lines: vLines, fontSize: 12.5, lineHeight: 1.44, fill: INK_SECONDARY, fontWeight: '600' })}
+      </g>`;
+      curY += vH + 10;
+    }
+
+    fourForcesSvg = `<g data-subdiagram="jobs-four-forces">
+      ${svgRule({ x1: padX, y1: dividerY, x2: rightX, y2: dividerY, stroke: AXIS_STRONG, width: 1.5 })}
+      ${svgText({ x: padX, y: headerY, text: '切换四力对抗图（Moesta & Spiek）', size: 12, weight: '800', fill: INK })}
+      ${svgText({ x: rightX, y: headerY, text: '切换判别：Push + Pull > Anxiety + Habit', size: 11.5, weight: '700', fill: INK_MUTED, anchor: 'end', family: FONT_MONO })}
+
+      ${svgText({ x: leftX, y: colLabelY, text: '推动切换（现状推力 + 新方案拉力） →', size: 11.5, weight: '700', fill: INK })}
+      ${svgText({ x: rightX, y: colLabelY, text: '← 阻碍切换（新方案焦虑 + 既有习惯惯性）', size: 11.5, weight: '700', fill: ACCENT, anchor: 'end' })}
+
+      ${svgRule({ x1: axisX, y1: axisTopY, x2: axisX, y2: axisBotY, stroke: AXIS_STRONG, width: 1.5, dashed: '5 4' })}
+      ${svgBlock({ x: axisX - 54, y: threshBoxY, width: 108, height: 24, fill: SURFACE, stroke: AXIS_STRONG, strokeWidth: 1 })}
+      ${svgText({ x: axisX, y: threshBoxY + 16, text: '切换临界线', size: 11.5, weight: '700', fill: INK, anchor: 'middle' })}
+
+      ${renderForceCard(pushCard, leftX, row1Y, row1H)}
+      ${driveArrow(r1MidY)}
+      ${renderForceCard(anxCard, rightColX, row1Y, row1H)}
+      ${resistArrow(r1MidY)}
+
+      ${renderForceCard(pullCard, leftX, row2Y, row2H)}
+      ${driveArrow(r2MidY)}
+      ${renderForceCard(habitCard, rightColX, row2Y, row2H)}
+      ${resistArrow(r2MidY)}
+
+      ${verdictSvg}
+    </g>`;
+  }
 
   const body = [
     stagesSvg,
@@ -1200,9 +1589,10 @@ function renderJobsAcvSvg(visual) {
     svgText({ x: padX, y: acvHeaderY + 6, text: '链路口径', size: 11.5, weight: '700', fill: INK_MUTED }),
     svgText({ x: colX[0], y: acvHeaderY + 6, text: '属性（A）', size: 11.5, weight: '700', fill: INK }),
     svgText({ x: colX[1], y: acvHeaderY + 6, text: '后果（C）', size: 11.5, weight: '700', fill: INK }),
-    svgText({ x: colX[2], y: acvHeaderY + 6, text: '底层价值（V）', size: 11.5, weight: '800', fill: ACCENT }),
+    svgText({ x: colX[2], y: acvHeaderY + 6, text: '个人价值（V · 可选）', size: 11.5, weight: '800', fill: ACCENT }),
     chainSvgs,
-  ].join('\n    ');
+    fourForcesSvg,
+  ].filter(Boolean).join('\n    ');
 
   return wrapMethodSvg({
     diagramId: 'jobs-acv-chain',
@@ -1327,6 +1717,82 @@ function renderBrandRelationshipTimelineSvg(events, diagnosticLevel) {
     height: curY + 4,
     ariaLabel: '品牌关系事件时间轴',
     title: '品牌关系事件时间轴',
+    body,
+  });
+}
+
+function renderFournierFormsStripSvg(relationshipTypes, evidenceById) {
+  const width = 860;
+  const padX = 4;
+  const rightX = width - 4;
+  const gap = 14;
+  const count = relationshipTypes.length;
+  const cols = count === 4 ? 2 : Math.min(3, Math.max(1, count));
+  const cardW = Math.floor((rightX - padX - gap * (cols - 1)) / cols);
+
+  const prepared = relationshipTypes.map((item) => {
+    const traj = trajectoryStyle(item.trajectory);
+    const trajText = traj ? `趋势：${traj.label}` : '';
+    const trajW = trajText ? estimateTextWidth(trajText, 11) + 14 : 0;
+    const clusterMaxW = Math.max(80, cardW - 24 - (trajW ? trajW + 8 : 0));
+    const clusterLines = item.cluster ? wrapSvgLines(item.cluster, clusterMaxW, 11, 1) : [];
+    const { primary, secondary } = splitBilingualForm(item.form);
+    const priLines = wrapSvgLines(primary, cardW - 24, 14.5, 2);
+    const secLines = secondary ? wrapSvgLines(secondary, cardW - 24, 11.5, 2) : [];
+    const sigLines = wrapSvgLines(item.signal, cardW - 24, 12, 3);
+    const handles = renderHandleInlineMd(item.evidence_ids, evidenceById);
+    const priH = linesHeight(priLines, 14.5, 1.32);
+    const secH = secLines.length ? linesHeight(secLines, 11.5, 1.34) + 3 : 0;
+    const sigH = linesHeight(sigLines, 12, 1.42);
+    const hasTopMeta = Boolean(item.cluster || traj);
+    const titleTopOff = hasTopMeta ? 34 : 14;
+    const h = Math.max(114, titleTopOff + priH + secH + 14 + sigH + (handles ? 24 : 14));
+    return { item, traj, trajText, clusterLines, priLines, secLines, sigLines, handles, priH, secH, titleTopOff, h };
+  });
+
+  let curY = 28;
+  const cardsSvg = [];
+  for (let rowStart = 0; rowStart < prepared.length; rowStart += cols) {
+    const row = prepared.slice(rowStart, rowStart + cols);
+    const rowH = Math.max(...row.map((r) => r.h));
+    row.forEach((r, cIdx) => {
+      const x = padX + cIdx * (cardW + gap);
+      const y = curY;
+      const topStroke = r.traj ? r.traj.topStroke : AXIS_STRONG;
+      const topWidth = r.traj ? r.traj.topWidth : 1.5;
+      const bg = r.traj ? r.traj.bg : SURFACE;
+      const dashed = r.traj?.dashed ?? '';
+      const secTopY = y + r.titleTopOff + r.priH + 3;
+      const dividerY = y + r.titleTopOff + r.priH + r.secH + 6;
+      const sigTopY = dividerY + 8;
+
+      cardsSvg.push(`<g>
+        ${svgBlock({ x, y, width: cardW, height: rowH, fill: bg })}
+        ${svgRule({ x1: x, y1: y, x2: x + cardW, y2: y, stroke: topStroke, width: topWidth, dashed })}
+        ${svgRule({ x1: x, y1: y + rowH, x2: x + cardW, y2: y + rowH, stroke: RULE_SUBTLE, width: 1 })}
+        ${r.clusterLines.length ? svgText({ x: x + 12, y: y + 20, text: r.clusterLines[0], size: 11, weight: '700', fill: INK_MUTED }) : ''}
+        ${r.trajText ? svgText({ x: x + cardW - 12, y: y + 20, text: r.trajText, size: 11, weight: '700', fill: r.traj.ink, anchor: 'end' }) : ''}
+        ${renderSvgTextLines({ x: x + 12, topY: y + r.titleTopOff, lines: r.priLines, fontSize: 14.5, lineHeight: 1.32, fill: INK, fontWeight: '800', fontFamily: FONT_DISPLAY })}
+        ${r.secLines.length ? renderSvgTextLines({ x: x + 12, topY: secTopY, lines: r.secLines, fontSize: 11.5, lineHeight: 1.34, fill: INK_MUTED, fontFamily: FONT_MONO }) : ''}
+        ${svgRule({ x1: x + 12, y1: dividerY, x2: x + cardW - 12, y2: dividerY, stroke: GRID_HAIRLINE, width: 1 })}
+        ${renderSvgTextLines({ x: x + 12, topY: sigTopY, lines: r.sigLines, fontSize: 12, lineHeight: 1.42, fill: INK_SECONDARY })}
+        ${r.handles ? svgText({ x: x + 12, y: y + rowH - 10, text: r.handles, size: 11, weight: '600', fill: ACCENT, family: FONT_MONO }) : ''}
+      </g>`);
+    });
+    curY += rowH + 14;
+  }
+
+  const body = [
+    svgText({ x: padX, y: 16, text: '依据 Fournier (1998) 十五种关系形态定性归类 · 同一语料可并存多种形态 · 严禁折算忠诚度总分', size: 11.5, weight: '600', fill: INK_MUTED }),
+    ...cardsSvg,
+  ].join('\n    ');
+
+  return wrapMethodSvg({
+    diagramId: 'brand-relationship-forms',
+    width,
+    height: curY + 4,
+    ariaLabel: 'Fournier 消费者—品牌关系形态卡带',
+    title: 'Fournier 消费者—品牌关系形态卡带（定性归类 · 无总分）',
     body,
   });
 }
@@ -1528,7 +1994,13 @@ export function renderMethodSection(method, visual, { evidenceById, metricsById 
           ? `（${theme.count}/${theme.denominator}${theme.percentage !== undefined ? `，${theme.percentage}%` : ''}）`
           : '';
         mdLines.push(`### ${theme.theme_id} · ${theme.name}${freqSuffix}`);
+        if (Array.isArray(theme.first_order_terms) && theme.first_order_terms.length) {
+          mdLines.push(`- **一阶受访者原话概念**：${theme.first_order_terms.map((t) => `「${t}」`).join('；')}`);
+        }
         mdLines.push(`- **主题定义**：${theme.definition}`);
+        if (hasNonEmptyText(theme.aggregate_dimension)) {
+          mdLines.push(`- **聚合维度**：${theme.aggregate_dimension}`);
+        }
         mdLines.push(`- **内部张力**：${theme.tension}`);
         if (theme.segment_contrast) mdLines.push(`- **分群对比**：${theme.segment_contrast}`);
         mdLines.push(`- **反证与边界**：${theme.counter_note}`);
@@ -1547,9 +2019,20 @@ export function renderMethodSection(method, visual, { evidenceById, metricsById 
         const freqTag = theme.count !== undefined && theme.denominator !== undefined
           ? renderStatusTag(`${theme.count}/${theme.denominator}${theme.percentage !== undefined ? ` · ${theme.percentage}%` : ''}`, 'accent')
           : '';
+        const hasFirstOrder = Array.isArray(theme.first_order_terms) && theme.first_order_terms.length > 0;
+        const hasAggDim = hasNonEmptyText(theme.aggregate_dimension);
+        const aggTag = hasAggDim ? renderStatusTag(`聚合维度：${theme.aggregate_dimension}`, 'strong') : '';
+        const gioiaHtml = (hasFirstOrder || hasAggDim)
+          ? `<div class="gioia-ladder">
+              ${hasFirstOrder ? `<div class="gioia-tier"><span class="gioia-tag">一阶受访者原话概念</span><div class="gioia-terms">${theme.first_order_terms.map((t) => `<span class="gioia-term">「${escHtml(t)}」</span>`).join('')}</div></div>` : ''}
+              <div class="gioia-tier"><span class="gioia-tag">二阶研究者抽象主题</span><span class="gioia-val">${escHtml(theme.name)}</span></div>
+              ${hasAggDim ? `<div class="gioia-tier"><span class="gioia-tag">三阶聚合结构维度</span><span class="gioia-val gioia-val--accent">${escHtml(theme.aggregate_dimension)}</span></div>` : ''}
+            </div>`
+          : '';
         return `<article class="data-card">
-          <div class="finding-head"><span class="eyebrow">${escHtml(theme.theme_id)}</span>${freqTag}</div>
+          <div class="finding-head"><span class="eyebrow">${escHtml(theme.theme_id)}</span><div class="finding-anchors">${freqTag}${aggTag}</div></div>
           <h3>${escHtml(theme.name)}</h3>
+          ${gioiaHtml}
           <p class="card-copy">${escHtml(theme.definition)}</p>
           <p class="meta-line"><b>内部张力：</b>${escHtml(theme.tension)}</p>
           ${theme.segment_contrast ? `<p class="meta-line"><b>分群对比：</b>${escHtml(theme.segment_contrast)}</p>` : ''}
@@ -1750,6 +2233,11 @@ export function renderMethodSection(method, visual, { evidenceById, metricsById 
     }
 
     case 'needscope': {
+      const hasDesiredGap = hasNonEmptyText(visual.gap.desired_position);
+      const hasDesiredMarker = visual.markers.some((m) => m.role === 'desired');
+      const gapHeadingMd = hasDesiredGap
+        ? `### 定位差距：${visual.gap.current_position} → ${visual.gap.desired_position}`
+        : `### 实证定位现状与意图—感知差距：${visual.gap.current_position}（无外部 Brief 目标位）`;
       const mdLines = [
         `## NeedScope 情感定位空间：${visual.headline}`,
         '',
@@ -1757,11 +2245,28 @@ export function renderMethodSection(method, visual, { evidenceById, metricsById 
         '|---|---|---|---|---|---|---|',
         ...visual.markers.map((m, idx) => `| ${idx + 1} | ${escMdCell(m.label)} | ${escMdCell(humanizeNeedscopeRole(m.role))} | ${escMdCell(humanizeNeedscopeSpace(m.space))} | ${m.angle_deg}° | ${m.radius} | ${escMdCell(m.note || '')} |`),
         '',
-        `### 定位差距：${visual.gap.current_position} → ${visual.gap.desired_position}`,
+        gapHeadingMd,
         visual.gap.explanation,
       ];
 
       const wheelSvg = renderNeedscopeSvg(visual.markers);
+      const wheelCaption = hasDesiredMarker
+        ? '基于社会化语料的定性相对定位，仅表达象限关系与不确定范围，不等同于正式抽样常模测量。'
+        : '当前未提供外部 Brief 目标位，仅绘制品牌自述、消费者实际体验与竞品实证落点及不确定性虚线环，不预设迁移目标箭头。';
+      const gapCardHtml = hasDesiredGap
+        ? `<div class="data-card">
+            <p class="eyebrow">定位迁移差距</p>
+            <h3>${escHtml(visual.gap.current_position)} → ${escHtml(visual.gap.desired_position)}</h3>
+            <p class="card-copy">${escHtml(visual.gap.explanation)}</p>
+          </div>`
+        : `<div class="data-card">
+            <div class="finding-head">
+              <span class="eyebrow">实证定位现状 · 意图—感知差距</span>
+              ${renderStatusTag('无外部 Brief 目标位 · 仅绘实证落点', 'muted')}
+            </div>
+            <h3>${escHtml(visual.gap.current_position)}</h3>
+            <p class="card-copy">${escHtml(visual.gap.explanation)}</p>
+          </div>`;
 
       const html = renderSectionShell({
         id: 'method-needscope',
@@ -1773,12 +2278,8 @@ export function renderMethodSection(method, visual, { evidenceById, metricsById 
           meta: '虚线环＝社媒诊断不确定性区间',
           metaTone: 'accent',
           svg: wheelSvg,
-          caption: '基于社会化语料的定性相对定位，仅表达象限关系与不确定范围，不等同于正式抽样常模测量。',
-        })}<div class="data-card">
-          <p class="eyebrow">定位迁移差距</p>
-          <h3>${escHtml(visual.gap.current_position)} → ${escHtml(visual.gap.desired_position)}</h3>
-          <p class="card-copy">${escHtml(visual.gap.explanation)}</p>
-        </div>`,
+          caption: wheelCaption,
+        })}${gapCardHtml}`,
       });
 
       return { md: mdLines.join('\n').trimEnd(), html };
@@ -1825,33 +2326,87 @@ export function renderMethodSection(method, visual, { evidenceById, metricsById 
     case 'levi-strauss': {
       const opp = visual.opposition;
       const tr = visual.transformation;
+      const sq = visual.semiotic_square ?? null;
+      const rde = visual.rde_codes ?? null;
+
       const mdLines = [
-        `## Lévi-Strauss 结构二元与转换推演：${visual.headline}`,
+        `## 文化符号与趋势推演（Lévi-Strauss）：${visual.headline}`,
         '',
         `- **A 极**：${opp.pole_a} —— ${opp.pole_a_evidence}`,
         `- **B 极**：${opp.pole_b} —— ${opp.pole_b_evidence}`,
         `- **中介项**：${opp.mediator}${opp.mediator_status ? `（${opp.mediator_status}）` : ''}`,
         `- **转换表达**：${tr.formula} —— ${tr.explanation}`,
-        '',
-        '### 可证伪趋势假设',
-        ...visual.trend_hypotheses.map((h) => `- **${h.title}**（置信度：${h.confidence}）：${h.shift}｜触发：${h.trigger}｜观测信号：${h.observable_signal}｜失效条件：${h.invalidation}`),
       ];
 
-      const topoSvg = renderLeviStraussSvg(opp, tr, visual.trend_hypotheses);
+      if (sq) {
+        mdLines.push(
+          '',
+          '### Greimas / Floch 符号学四极矩阵',
+          `- **S1（正项）**：${sq.s1}`,
+          `- **S2（对立项，对立轴 S1 ↔ S2）**：${sq.s2}`,
+          `- **~S2（非对立项，矛盾 S2 ↔ ~S2 · 蕴含 ~S2 → S1）**：${sq.not_s2}`,
+          `- **~S1（非正项，矛盾 S1 ↔ ~S1 · 蕴含 ~S1 → S2）**：${sq.not_s1}`,
+          ...(sq.white_space_note ? [`- **定位空白推演**：${sq.white_space_note}`] : []),
+        );
+      }
+
+      if (rde) {
+        mdLines.push('', '### Raymond Williams RDE 文化演进代码');
+        for (const [key, cn] of [
+          ['residual', '残余文化代码（Residual）'],
+          ['dominant', '主导文化代码（Dominant）'],
+          ['emergent', '新兴文化代码（Emergent）'],
+        ]) {
+          const item = rde[key];
+          const handles = renderHandleInlineMd(item.evidence_ids, evidenceById);
+          mdLines.push(
+            `- **${cn} · ${item.label}**：${item.codes.join('、')}${item.note ? `（${item.note}）` : ''}${handles ? ` ${handles}` : ''}`,
+          );
+        }
+      }
+
+      mdLines.push(
+        '',
+        '### 可证伪趋势假设（激发性假说）',
+        ...visual.trend_hypotheses.map((h) => `- **${h.title}**（激发性假说 · 置信度：${h.confidence}）：${h.shift}｜触发：${h.trigger}｜观测信号：${h.observable_signal}｜失效条件：${h.invalidation}`),
+      );
+
+      const topoSvg = renderLeviStraussSvg(visual, { evidenceById });
+      const metaParts = ['二元转换'];
+      if (sq) metaParts.push('符号学四极');
+      if (rde) metaParts.push('RDE 演进');
+
+      const rdeCardsHtml = rde
+        ? `<div class="method-grid-3">${[
+            ['residual', '01 · 残余文化代码'],
+            ['dominant', '02 · 主导文化代码'],
+            ['emergent', '03 · 新兴文化代码'],
+          ].map(([key, eyebrow]) => {
+            const item = rde[key];
+            return `<article class="data-card${key === 'emergent' ? ' data-card--accent' : ''}">
+              <div class="finding-head"><span class="eyebrow">${eyebrow}</span></div>
+              <h3>${escHtml(item.label)}</h3>
+              <ul>${item.codes.map((c) => `<li>${escHtml(c)}</li>`).join('')}</ul>
+              ${item.note ? `<p class="meta-line">${escHtml(item.note)}</p>` : ''}
+              ${renderHandleBadgesHtml(item.evidence_ids, evidenceById)}
+            </article>`;
+          }).join('')}</div>`
+        : '';
 
       const html = renderSectionShell({
         id: 'method-levi-strauss',
-        navTitle: '结构转换图谱',
-        kicker: 'Lévi-Strauss 结构二元与中介转换',
+        navTitle: '文化符号推演',
+        kicker: '文化符号与趋势推演 · 策略激发型透镜',
         headline: visual.headline,
         body: `${renderDiagramFrame({
-          title: '二元对立轴、中介转换与趋势分支拓扑',
-          meta: '结构推演 · 可证伪假设',
+          title: '文化符号与趋势推演拓扑图',
+          meta: metaParts.join(' · '),
           metaTone: 'strong',
           svg: topoSvg,
-        })}<div class="method-grid-2">
+          caption: '结构转换、符号学四极空白与趋势分支均属于可证伪的策略激发性假说，须结合触发条件与失效边界持续监测验证。',
+        })}${rdeCardsHtml}<div class="method-grid-2">
           ${visual.trend_hypotheses.map((h, idx) => `<article class="data-card">
-            <div class="finding-head"><span class="eyebrow">可证伪假设 ${String(idx + 1).padStart(2, '0')}</span>${renderStatusTag(`置信度：${h.confidence}`, h.confidence === '高' ? 'accent' : 'muted')}</div>
+            <div class="finding-head"><span class="eyebrow">可证伪假设 ${String(idx + 1).padStart(2, '0')} · 激发性假说</span>${renderStatusTag(`置信度：${h.confidence}`, h.confidence === '高' ? 'accent' : 'muted')}</div>
             <h3>${escHtml(h.title)}</h3>
             <p class="card-copy">${escHtml(h.shift)}</p>
             <p class="meta-line"><b>触发条件：</b>${escHtml(h.trigger)}</p>
@@ -1872,8 +2427,30 @@ export function renderMethodSection(method, visual, { evidenceById, metricsById 
         `- **核心任务**：${visual.core_job} —— 期望结果：${visual.job_outcome}`,
         '',
         '### A → C → V 价值链',
-        ...visual.acv_chains.map((c, idx) => `- **链 ${idx + 1}**（${humanizeJobsChainType(c.chain_type)}）：${c.attribute} → ${c.consequence} → ${c.value} ${renderHandleInlineMd(c.evidence_ids, evidenceById)}`),
+        ...visual.acv_chains.map((c, idx) => {
+          const chainStr = hasNonEmptyText(c.value)
+            ? `${c.attribute} → ${c.consequence} → ${c.value}`
+            : `${c.attribute} → ${c.consequence}（个人价值待验证）`;
+          const handles = renderHandleInlineMd(c.evidence_ids, evidenceById);
+          return `- **链 ${idx + 1}**（${humanizeJobsChainType(c.chain_type)}）：${chainStr}${handles ? ` ${handles}` : ''}`;
+        }),
       ];
+      if (visual.four_forces) {
+        const ff = visual.four_forces;
+        const fmtForceMd = (title, obj) => {
+          const st = forceStrengthStyle(obj.strength);
+          const handles = renderHandleInlineMd(obj.evidence_ids, evidenceById);
+          return `- **${title}**${st ? `（强度：${st.label}）` : ''}：${obj.summary}${handles ? ` ${handles}` : ''}`;
+        };
+        mdLines.push('', '### 切换四力对抗（Push + Pull > Anxiety + Habit）');
+        mdLines.push(fmtForceMd('现状推力（Push）', ff.push));
+        mdLines.push(fmtForceMd('新方案拉力（Pull）', ff.pull));
+        mdLines.push(fmtForceMd('新方案焦虑（Anxiety）', ff.anxiety));
+        mdLines.push(fmtForceMd('既有习惯惯性（Habit）', ff.habit));
+        if (hasNonEmptyText(ff.switching_verdict)) {
+          mdLines.push(`- **切换临界判别（切换临界线）**：${ff.switching_verdict}`);
+        }
+      }
       if (Array.isArray(visual.barriers_and_alternatives) && visual.barriers_and_alternatives.length) {
         mdLines.push('', '### 阻碍与替代方案');
         for (const b of visual.barriers_and_alternatives) {
@@ -1881,17 +2458,37 @@ export function renderMethodSection(method, visual, { evidenceById, metricsById 
         }
       }
 
-      const acvSvg = renderJobsAcvSvg(visual);
+      const acvSvg = renderJobsAcvSvg(visual, evidenceById);
       const chainNotesHtml = visual.acv_chains.map((c, idx) => {
         const badges = renderHandleBadgesHtml(c.evidence_ids, evidenceById);
         if (!badges) return '';
         const chainLabel = humanizeJobsChainType(c.chain_type);
+        const hasVal = hasNonEmptyText(c.value);
         return `<div class="data-card${c.chain_type === 'explicit' ? '' : ' data-card--dashed'}">
-          <div class="finding-head"><span class="eyebrow">价值链 ${String(idx + 1).padStart(2, '0')}</span>${renderStatusTag(chainLabel, c.chain_type === 'explicit' ? 'strong' : 'muted')}</div>
-          <p class="card-copy"><b>${escHtml(c.attribute)}</b> → ${escHtml(c.consequence)} → <b>${escHtml(c.value)}</b></p>
+          <div class="finding-head"><span class="eyebrow">价值链 ${String(idx + 1).padStart(2, '0')}</span><div class="finding-anchors">${renderStatusTag(chainLabel, c.chain_type === 'explicit' ? 'strong' : 'muted')}${!hasVal ? renderStatusTag('A → C 止步', 'muted') : ''}</div></div>
+          <p class="card-copy"><b>${escHtml(c.attribute)}</b> → ${escHtml(c.consequence)}${hasVal ? ` → <b>${escHtml(c.value)}</b>` : ` → ${renderStatusTag('个人价值待验证', 'muted')}`}</p>
           ${badges}
         </div>`;
       }).filter(Boolean).join('');
+
+      let fourForcesCardsHtml = '';
+      if (visual.four_forces) {
+        const ff = visual.four_forces;
+        const renderForceRow = (label, obj) => {
+          const st = forceStrengthStyle(obj.strength);
+          return `<li><b>${escHtml(label)}</b>${st ? ` ${renderStatusTag(`强度：${st.label}`, st.tone)}` : ''}：${escHtml(obj.summary)}${renderHandleBadgesHtml(obj.evidence_ids, evidenceById)}</li>`;
+        };
+        fourForcesCardsHtml = `<div class="method-grid-2">
+          <article class="data-card">
+            <p class="eyebrow">推动切换（现状推力 + 新方案拉力）</p>
+            <ul>${renderForceRow('现状推力（Push）', ff.push)}${renderForceRow('新方案拉力（Pull）', ff.pull)}</ul>
+          </article>
+          <article class="data-card data-card--accent">
+            <p class="eyebrow">阻碍切换（新方案焦虑 + 既有习惯惯性）</p>
+            <ul>${renderForceRow('新方案焦虑（Anxiety）', ff.anxiety)}${renderForceRow('既有习惯惯性（Habit）', ff.habit)}</ul>
+          </article>
+        </div>${hasNonEmptyText(ff.switching_verdict) ? `<div class="data-card data-card--spaced"><p class="eyebrow">切换临界判别</p><p class="card-copy">${escHtml(ff.switching_verdict)}</p></div>` : ''}`;
+      }
 
       const barriersHtml = Array.isArray(visual.barriers_and_alternatives) && visual.barriers_and_alternatives.length
         ? `<div class="method-grid-2">${visual.barriers_and_alternatives.map((b) => `<article class="data-card">
@@ -1904,15 +2501,15 @@ export function renderMethodSection(method, visual, { evidenceById, metricsById 
       const html = renderSectionShell({
         id: 'method-jobs',
         navTitle: '任务与价值链',
-        kicker: '消费任务（JTBD）与 A–C–V 价值链',
+        kicker: `消费任务（JTBD）与 A–C–V 价值链${visual.four_forces ? ' · 切换四力' : ''}`,
         headline: visual.headline,
         body: `${renderDiagramFrame({
-          title: '情境 → 核心任务 → 期望结果与 A–C–V 阶梯链',
-          meta: '实线＝显式链 · 虚线＝聚合假设',
+          title: `情境 → 核心任务 → 期望结果、A–C–V 阶梯链${visual.four_forces ? '与切换四力对抗图' : ''}`,
+          meta: '实线＝显式链 · 虚线＝聚合假设/待验证',
           metaTone: 'strong',
           svg: acvSvg,
-          caption: '严格区分同受访者完整陈述链与跨文本聚合推断链，不冒充逐层追问阶梯访谈或量化评分。',
-        })}${chainNotesHtml ? `<div class="${visual.acv_chains.length === 3 ? 'method-grid-3' : 'method-grid-2'}">${chainNotesHtml}</div>` : ''}${barriersHtml}`,
+          caption: '严格区分同受访者显式链与跨文本聚合假设；语料仅达使用后果时诚实止步于 A → C，绝不代受访者补写抽象价值观，亦不冒充逐层追问阶梯访谈或量化评分。',
+        })}${chainNotesHtml ? `<div class="${visual.acv_chains.length === 3 ? 'method-grid-3' : 'method-grid-2'}">${chainNotesHtml}</div>` : ''}${fourForcesCardsHtml}${barriersHtml}`,
       });
 
       return { md: mdLines.join('\n').trimEnd(), html };
@@ -1920,6 +2517,7 @@ export function renderMethodSection(method, visual, { evidenceById, metricsById 
 
     case 'brand-relationship': {
       const levelText = humanizeRelationshipDiagnostic(visual.diagnostic_level);
+      const hasForms = Array.isArray(visual.relationship_types) && visual.relationship_types.length > 0;
       const mdLines = [
         `## 品牌关系诊断：${visual.headline}`,
         '',
@@ -1928,15 +2526,53 @@ export function renderMethodSection(method, visual, { evidenceById, metricsById 
         '### 关系事件线',
         ...visual.events.map((e) => `- **${e.stage}**：${e.event}${e.actor_signal ? `（${e.actor_signal}）` : ''} ${renderHandleInlineMd(e.evidence_ids, evidenceById)}`),
         '',
+      ];
+      if (hasForms) {
+        mdLines.push('### Fournier 关系形态识别（十五种形态谱系 · 定性归类）');
+        for (const rt of visual.relationship_types) {
+          const traj = trajectoryStyle(rt.trajectory);
+          const metaParts = [rt.cluster, traj ? `演变趋势：${traj.label}` : null].filter(Boolean);
+          const handles = renderHandleInlineMd(rt.evidence_ids, evidenceById);
+          mdLines.push(`- **${rt.form}**${metaParts.length ? `（${metaParts.join(' · ')}）` : ''}：${rt.signal}${handles ? ` ${handles}` : ''}`);
+        }
+        mdLines.push('');
+      }
+      mdLines.push(
         '### BRQ 六构面证据剖面（逐项呈现，绝不合成总分）',
         ...visual.dimensions.map((d) => `- **${d.name}**（${humanizeBrqStatus(d.status)}）：${d.summary}${d.counter ? `｜反证：${d.counter}` : ''} ${renderHandleInlineMd(d.evidence_ids, evidenceById)}`),
         '',
         `- **维持机制**：${visual.maintenance_and_fracture.maintenance}`,
         `- **破裂风险**：${visual.maintenance_and_fracture.fracture}`,
-      ];
+      );
 
       const timelineSvg = renderBrandRelationshipTimelineSvg(visual.events, visual.diagnostic_level);
+      const formsSvg = hasForms ? renderFournierFormsStripSvg(visual.relationship_types, evidenceById) : '';
       const brqBandSvg = renderBrqEvidenceBandSvg(visual.dimensions);
+
+      const formsSectionHtml = hasForms
+        ? `${renderDiagramFrame({
+            title: 'Fournier 关系形态卡带',
+            meta: '十五种形态谱系 · 非总分',
+            metaTone: 'strong',
+            svg: formsSvg,
+            caption: '依据 Fournier (1998) Table 1 十五种消费者—品牌关系形态归类，同一语料可并存多种关系形态，严禁换算为综合忠诚度得分。',
+          })}<div class="table-wrap">
+            <table>
+              <thead><tr><th>关系形态</th><th>诊断簇</th><th>演变趋势</th><th>语料信号</th><th>证据</th></tr></thead>
+              <tbody>${visual.relationship_types.map((rt) => {
+                const traj = trajectoryStyle(rt.trajectory);
+                const handles = renderHandleInlineMd(rt.evidence_ids, evidenceById);
+                return `<tr>
+                  <td><b>${escHtml(rt.form)}</b></td>
+                  <td>${escHtml(rt.cluster || '—')}</td>
+                  <td>${traj ? renderStatusTag(traj.label, traj.tone) : '—'}</td>
+                  <td>${escHtml(rt.signal)}</td>
+                  <td><code>${escHtml(handles || '—')}</code></td>
+                </tr>`;
+              }).join('')}</tbody>
+            </table>
+          </div>`
+        : '';
 
       const html = renderSectionShell({
         id: 'method-relationship',
@@ -1948,7 +2584,7 @@ export function renderMethodSection(method, visual, { evidenceById, metricsById 
           meta: levelText,
           metaTone: 'muted',
           svg: timelineSvg,
-        })}${renderDiagramFrame({
+        })}${formsSectionHtml}${renderDiagramFrame({
           title: 'BRQ 六构面质性证据带（非评分）',
           meta: '逐项定性 · 无综合总分',
           metaTone: 'strong',
@@ -2028,4 +2664,209 @@ export function renderMethodSection(method, visual, { evidenceById, metricsById 
     default:
       throw new Error(`Unsupported method: ${method}`);
   }
+}
+
+// ============================================================================
+// AUXILIARY LENS BLOCK: Romaniuk (2023) 7W Category Entry Points (CEP) Map
+// Usable with ANY of the 8+1 primary methods (MD table + borderless Swiss SVG + grid)
+// ============================================================================
+
+const CEP_7W_ORDER = [
+  { key: 'Why', code: 'Why', shortCn: '动机目标', cn: '动机/目标' },
+  { key: 'When', code: 'When', shortCn: '时间节点', cn: '时间/节点' },
+  { key: 'Where', code: 'Where', shortCn: '地点环境', cn: '地点/环境' },
+  { key: 'While', code: 'While', shortCn: '伴随活动', cn: '伴随活动' },
+  { key: 'With/For Whom', code: 'With/For Whom', shortCn: '在场对象', cn: '在场或购买对象' },
+  { key: 'With What', code: 'With What', shortCn: '搭配品类', cn: '搭配/互补品类' },
+  { key: 'hoW feeling', code: 'hoW feeling', shortCn: '当下情绪', cn: '当下情绪状态' },
+];
+
+const DEFAULT_CEP_CAVEAT = '定性候选触发场景，仅记录文本中浮现的品类入口线索与品牌共现，不代表定量心智显著性（Mental Availability / Salience）得分。';
+
+function normalizeCepDimension(dim) {
+  if (dim === 'With Whom') return 'With/For Whom';
+  return dim;
+}
+
+function renderCepMapSvg(grouped, evidenceById) {
+  const width = 860;
+  const padX = 4;
+  const rightX = width - 4;
+  const bandGap = 8;
+  const cellW = Math.floor((rightX - padX - bandGap * (CEP_7W_ORDER.length - 1)) / CEP_7W_ORDER.length);
+  const totalBandW = cellW * CEP_7W_ORDER.length + bandGap * (CEP_7W_ORDER.length - 1);
+  const startX = Math.round((width - totalBandW) / 2);
+  const bandTopY = 6;
+  const bandH = 60;
+
+  const ribbonParts = CEP_7W_ORDER.map((dim, idx) => {
+    const items = grouped.get(dim.key) ?? [];
+    const active = items.length > 0;
+    const x = startX + idx * (cellW + bandGap);
+    const cx = x + Math.round(cellW / 2);
+    return `<g>
+      ${svgBlock({ x, y: bandTopY, width: cellW, height: bandH, fill: active ? ACCENT_SOFT : SURFACE_SUBTLE })}
+      ${svgRule({ x1: x, y1: bandTopY, x2: x + cellW, y2: bandTopY, stroke: active ? ACCENT : BAR_NEUTRAL, width: active ? 2 : 1, dashed: active ? '' : '4 3' })}
+      ${svgRule({ x1: x, y1: bandTopY + bandH, x2: x + cellW, y2: bandTopY + bandH, stroke: RULE_SUBTLE, width: 1 })}
+      ${svgText({ x: cx, y: bandTopY + 19, text: dim.code, size: 10.5, weight: '700', fill: active ? ACCENT : INK_MUTED, anchor: 'middle', family: FONT_MONO })}
+      ${svgText({ x: cx, y: bandTopY + 37, text: dim.shortCn, size: 11.5, weight: '700', fill: active ? INK : INK_MUTED, anchor: 'middle' })}
+      ${svgText({ x: cx, y: bandTopY + 53, text: active ? '已见信号' : '未见信号', size: 10.5, weight: '600', fill: active ? ACCENT : INK_MUTED, anchor: 'middle' })}
+    </g>`;
+  });
+
+  const tableTopY = bandTopY + bandH + 16;
+  const colSplitX = padX + 168;
+  const colRightX = colSplitX + 14;
+  const colRightW = rightX - colRightX - 10;
+
+  let curY = tableTopY + 28;
+  const activeDims = CEP_7W_ORDER.filter((dim) => (grouped.get(dim.key) ?? []).length > 0);
+  const rowParts = activeDims.map((dim, rowIdx) => {
+    const items = grouped.get(dim.key) ?? [];
+    const preparedEntries = items.map((entry) => {
+      const trigLines = wrapSvgLines(entry.trigger_moment, colRightW, 12.5, 2);
+      const trigH = linesHeight(trigLines, 12.5, 1.4);
+      const metaTokens = [];
+      if (Array.isArray(entry.co_occurring_brands) && entry.co_occurring_brands.length) {
+        metaTokens.push(`共现：${entry.co_occurring_brands.join('、')}`);
+      }
+      const handles = renderHandleInlineMd(entry.evidence_ids, evidenceById);
+      if (handles) metaTokens.push(`证据：${handles}`);
+      const metaLines = metaTokens.length ? wrapSvgLines(metaTokens.join(' · '), colRightW, 11.5, 2) : [];
+      const metaH = metaLines.length ? linesHeight(metaLines, 11.5, 1.36) + 4 : 0;
+      return { trigLines, trigH, metaLines, metaH, h: trigH + metaH };
+    });
+
+    const contentH = preparedEntries.reduce((acc, item, idx) => acc + item.h + (idx > 0 ? 10 : 0), 0);
+    const rowH = Math.max(58, contentH + 22);
+    const rowY = curY;
+
+    let entryY = rowY + 11;
+    const entriesSvg = preparedEntries.map((pe) => {
+      const block = [
+        renderSvgTextLines({ x: colRightX, topY: entryY, lines: pe.trigLines, fontSize: 12.5, lineHeight: 1.4, fill: INK, fontWeight: '600' }),
+        pe.metaLines.length
+          ? renderSvgTextLines({ x: colRightX, topY: entryY + pe.trigH + 4, lines: pe.metaLines, fontSize: 11.5, lineHeight: 1.36, fill: INK_MUTED })
+          : '',
+      ].filter(Boolean).join('\n      ');
+      entryY += pe.h + 10;
+      return block;
+    }).join('\n      ');
+
+    const isLast = rowIdx === activeDims.length - 1;
+    const part = `<g>
+      ${svgBlock({ x: padX, y: rowY, width: rightX - padX, height: rowH, fill: SURFACE })}
+      ${svgRule({ x1: colSplitX, y1: rowY, x2: colSplitX, y2: rowY + rowH, stroke: GRID_HAIRLINE, width: 1 })}
+      ${svgRule({ x1: padX, y1: rowY + rowH, x2: rightX, y2: rowY + rowH, stroke: isLast ? RULE_SUBTLE : GRID_HAIRLINE, width: 1 })}
+      ${svgText({ x: padX + 10, y: rowY + 24, text: dim.code, size: 11.5, weight: '800', fill: ACCENT, family: FONT_MONO })}
+      ${svgText({ x: padX + 10, y: rowY + 43, text: dim.cn, size: 12, weight: '700', fill: INK_SECONDARY })}
+      ${entriesSvg}
+    </g>`;
+
+    curY += rowH;
+    return part;
+  });
+
+  const body = [
+    ...ribbonParts,
+    svgRule({ x1: padX, y1: tableTopY, x2: rightX, y2: tableTopY, stroke: AXIS_STRONG, width: 1.5 }),
+    svgText({ x: padX + 10, y: tableTopY + 19, text: '触发维度（7W）', size: 11.5, weight: '700', fill: INK_MUTED }),
+    svgText({ x: colRightX, y: tableTopY + 19, text: '候选触发场景、共现品牌与证据锚点', size: 11.5, weight: '700', fill: INK }),
+    svgRule({ x1: padX, y1: tableTopY + 28, x2: rightX, y2: tableTopY + 28, stroke: RULE_SUBTLE, width: 1 }),
+    ...rowParts,
+  ].join('\n    ');
+
+  return wrapMethodSvg({
+    diagramId: 'cep-7w-map',
+    width,
+    height: curY + 6,
+    ariaLabel: 'Romaniuk 7W 品类入口触发场景图谱',
+    title: 'Romaniuk 7W 品类入口触发场景图谱（定性候选线索）',
+    body,
+  });
+}
+
+export function renderCepMapSection(cepMap, { evidenceById }) {
+  if (!cepMap || !Array.isArray(cepMap.entries) || cepMap.entries.length === 0) {
+    return { md: '', html: '' };
+  }
+
+  const caveat = hasNonEmptyText(cepMap.caveat) ? cepMap.caveat : DEFAULT_CEP_CAVEAT;
+  const grouped = new Map(CEP_7W_ORDER.map((d) => [d.key, []]));
+  for (const entry of cepMap.entries) {
+    const normKey = normalizeCepDimension(entry.w_dimension);
+    if (!grouped.has(normKey)) grouped.set(normKey, []);
+    grouped.get(normKey).push(entry);
+  }
+
+  const mdLines = [
+    `## 辅助镜头 · 7W 品类入口图谱（CEP）：${cepMap.headline}`,
+    '',
+    `> **定性边界声明（Ehrenberg-Bass）**：${caveat}`,
+    '',
+    '| 7W 维度 | 候选触发场景 | 共现品牌 | 机会与张力注记 | 证据代号 |',
+    '|---|---|---|---|---|',
+  ];
+
+  for (const dim of CEP_7W_ORDER) {
+    const items = grouped.get(dim.key) ?? [];
+    for (const entry of items) {
+      const brandsStr = Array.isArray(entry.co_occurring_brands) && entry.co_occurring_brands.length
+        ? entry.co_occurring_brands.join('、')
+        : '—';
+      const oppStr = hasNonEmptyText(entry.opportunity_note) ? entry.opportunity_note : '—';
+      const handles = renderHandleInlineMd(entry.evidence_ids, evidenceById);
+      mdLines.push(
+        `| ${escMdCell(`${dim.code} · ${dim.cn}`)} | ${escMdCell(entry.trigger_moment)} | ${escMdCell(brandsStr)} | ${escMdCell(oppStr)} | ${escMdCell(handles)} |`,
+      );
+    }
+  }
+
+  const cepSvg = renderCepMapSvg(grouped, evidenceById);
+
+  const cardsHtml = CEP_7W_ORDER
+    .filter((dim) => (grouped.get(dim.key) ?? []).length > 0)
+    .map((dim) => {
+      const items = grouped.get(dim.key);
+      const entriesHtml = items.map((entry) => {
+        const brandsHtml = Array.isArray(entry.co_occurring_brands) && entry.co_occurring_brands.length
+          ? `<div class="cep-brands"><span>共现品牌：</span>${entry.co_occurring_brands.map((b) => `<span class="source-tag">${escHtml(b)}</span>`).join('')}</div>`
+          : '';
+        const oppHtml = hasNonEmptyText(entry.opportunity_note)
+          ? `<p class="cep-note">${escHtml(entry.opportunity_note)}</p>`
+          : '';
+        return `<div class="cep-entry">
+          <p class="cep-trigger">${escHtml(entry.trigger_moment)}</p>
+          ${oppHtml}
+          ${brandsHtml}
+          ${renderHandleBadgesHtml(entry.evidence_ids, evidenceById)}
+        </div>`;
+      }).join('\n');
+
+      return `<article class="cep-card">
+        <div class="cep-card-head">
+          <span class="cep-w-code">${escHtml(dim.code)}</span>
+          <span class="cep-w-label">${escHtml(dim.cn)}</span>
+        </div>
+        ${entriesHtml}
+      </article>`;
+    })
+    .join('\n');
+
+  const html = renderSectionShell({
+    id: 'auxiliary-cep',
+    navTitle: '7W 品类入口图谱',
+    kicker: '辅助镜头 · Romaniuk 7W 品类入口图谱（CEP）',
+    headline: cepMap.headline,
+    body: `${renderDiagramFrame({
+      title: '7W 品类入口触发场景与品牌共现图谱',
+      meta: '定性候选入口 · 非心智显著性得分',
+      metaTone: 'accent',
+      svg: cepSvg,
+      caption: caveat,
+    })}<div class="cep-grid" data-diagram="cep-7w-matrix">${cardsHtml}</div>
+    <p class="cep-caveat"><b>定性边界声明（Ehrenberg-Bass）：</b>${escHtml(caveat)}</p>`,
+  });
+
+  return { md: mdLines.join('\n').trimEnd(), html };
 }

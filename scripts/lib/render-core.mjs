@@ -19,9 +19,9 @@ import {
   resolveNormalizedCorpusPath,
   validateDatasetSnapshot,
 } from './dataset-snapshot.mjs';
-import { escHtml, escMdCell, humanizeEvidenceRole, renderMethodSection } from './method-renderers.mjs';
+import { escHtml, escMdCell, humanizeEvidenceRole, renderCepMapSection, renderMethodSection } from './method-renderers.mjs';
 import { resolveUpstreamMetricRefs } from './quanti-metrics.mjs';
-import { assembleReport, CANONICAL_WATERMARK } from './report-assembly.mjs';
+import { assembleReport, CANONICAL_WATERMARK, writeVerifiedReportPair } from './report-assembly.mjs';
 import { findRawHtmlInObject, validateWithContract } from './schema.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -119,6 +119,18 @@ function humanizeCoverage(val) {
 function humanizeClaimStatus(val) {
   const key = String(val ?? '').trim();
   return CLAIM_STATUS_DISPLAY_MAP[key] ?? key;
+}
+
+function normalizeClaimNature(val) {
+  return val === 'generative_hypothesis' ? 'generative_hypothesis' : 'empirical';
+}
+
+function humanizeClaimNature(nature) {
+  return nature === 'generative_hypothesis' ? '激发性假说' : '语料实证';
+}
+
+function claimNatureClass(nature) {
+  return nature === 'generative_hypothesis' ? 'nature-tag--generative' : 'nature-tag--empirical';
 }
 
 function formatMetricExpression(metric) {
@@ -256,6 +268,8 @@ function buildFindingsSection(claims, evidenceById, { themeByClaimId = new Map()
   for (const [idx, c] of claims.entries()) {
     const seq = String(idx + 1).padStart(2, '0');
     const statusLabel = humanizeClaimStatus(c.status);
+    const claimNature = normalizeClaimNature(c.claim_nature);
+    const natureLabel = humanizeClaimNature(claimNature);
     const heading = c.title ? `核心主张 ${seq} · ${c.title}` : `核心主张 ${seq}`;
     const supports = (c.support_ids ?? []).map((id) => evidenceById.get(id)).filter(Boolean);
     const counters = (c.counter_ids ?? []).map((id) => evidenceById.get(id)).filter(Boolean);
@@ -264,7 +278,7 @@ function buildFindingsSection(claims, evidenceById, { themeByClaimId = new Map()
     mdLines.push(`### ${heading}`);
     mdLines.push(`- **主张（${statusLabel}${c.single_source_downgrade ? ' · 单源降信' : ''}）**：${c.claim}`);
     if (c.reasoning) mdLines.push(`- **推理说明**：${c.reasoning}`);
-    mdLines.push(`- **置信度**：${c.confidence} —— ${c.confidence_reason}`);
+    mdLines.push(`- **置信度**：${c.confidence} · ${natureLabel} —— ${c.confidence_reason}`);
     mdLines.push(`- **适用边界**：${c.boundary}`);
     if (supports.length) {
       mdLines.push('- **支持原音**：');
@@ -291,7 +305,7 @@ function buildFindingsSection(claims, evidenceById, { themeByClaimId = new Map()
       ? `<details class="fold fold--counter" data-fold="counter-evidence"><summary>展开反证原音与边界记录</summary><div class="counter"><b>反证原音：</b><ul class="evidence">${counters.map(renderEvidenceItemHtml).join('\n')}</ul></div></details>`
       : `<details class="fold fold--counter" data-fold="counter-evidence"><summary>展开反证检索记录</summary><p class="counter-note"><b>反证检索记录：</b>${escHtml(c.counter_search_note || '未提供反证记录')}</p></details>`;
 
-    cardsHtml.push(`<article class="finding" data-claim-id="${escHtml(c.claim_id)}">
+    cardsHtml.push(`<article class="finding" data-claim-id="${escHtml(c.claim_id)}" data-claim-nature="${escHtml(claimNature)}">
       <div class="finding-head"><span class="eyebrow">核心主张 ${seq} · ${escHtml(statusLabel)}${c.single_source_downgrade ? ' · 单源降信' : ''}</span>${renderThemeAnchorsHtml(linkedThemes)}</div>
       <h3>${escHtml(c.title || c.claim)}</h3>
       ${c.title ? `<p class="reasoning"><b>主张：</b>${escHtml(c.claim)}</p>` : ''}
@@ -300,7 +314,10 @@ function buildFindingsSection(claims, evidenceById, { themeByClaimId = new Map()
       ${extraSupportHtml}
       ${counterHtml}
       <div class="finding-foot">
-        <span class="confidence ${confidenceClass(c.confidence)}">置信度：${escHtml(c.confidence)} · ${escHtml(c.confidence_reason)}</span>
+        <div class="finding-tags">
+          <span class="nature-tag ${claimNatureClass(claimNature)}" data-claim-nature="${escHtml(claimNature)}">${escHtml(natureLabel)}</span>
+          <span class="confidence ${confidenceClass(c.confidence)}">置信度：${escHtml(c.confidence)} · ${escHtml(c.confidence_reason)}</span>
+        </div>
         <p class="boundary-note"><b>边界：</b>${escHtml(c.boundary)}</p>
       </div>
     </article>`);
@@ -419,21 +436,22 @@ export function compileReportArtifacts({
       else usedEvidenceIds.add(eid);
     }
   }
-  const collectVisualEvidenceIds = (node) => {
+  const collectVisualEvidenceIds = (node, scopeLabel = 'method_visual') => {
     if (!node || typeof node !== 'object') return;
     if (Array.isArray(node)) {
-      node.forEach(collectVisualEvidenceIds);
+      node.forEach((item) => collectVisualEvidenceIds(item, scopeLabel));
       return;
     }
     if (Array.isArray(node.evidence_ids)) {
       for (const eid of node.evidence_ids) {
-        if (!evidenceById.has(eid)) failures.push(`method_visual 引用未知 evidence_id：${eid}`);
+        if (!evidenceById.has(eid)) failures.push(`${scopeLabel} 引用未知 evidence_id：${eid}`);
         else usedEvidenceIds.add(eid);
       }
     }
-    for (const val of Object.values(node)) collectVisualEvidenceIds(val);
+    for (const val of Object.values(node)) collectVisualEvidenceIds(val, scopeLabel);
   };
-  collectVisualEvidenceIds(spec?.method_visual);
+  collectVisualEvidenceIds(spec?.method_visual, 'method_visual');
+  collectVisualEvidenceIds(spec?.cep_map, 'cep_map');
 
   let resolvedUpstreamMetrics = [];
   if (Array.isArray(spec?.upstream_metric_refs) && spec.upstream_metric_refs.length > 0) {
@@ -449,6 +467,7 @@ export function compileReportArtifacts({
   }
 
   const methodSection = renderMethodSection(spec.method, spec.method_visual, { evidenceById, metricsById });
+  const cepSection = renderCepMapSection(spec.cep_map, { evidenceById });
   const themeByClaimId = buildClaimThemeMap(spec, selectedClaims);
   const findingsSection = buildFindingsSection(selectedClaims, evidenceById, { themeByClaimId });
   const metricsSection = buildMetricsSection(selectedMetrics);
@@ -494,6 +513,7 @@ export function compileReportArtifacts({
     '',
     methodSection.md,
     '',
+    ...(cepSection.md ? [cepSection.md, ''] : []),
     findingsSection.md,
     '',
     ...(metricsSection.md ? [metricsSection.md, ''] : []),
@@ -575,7 +595,7 @@ export function compileReportArtifacts({
 
   const limitationsHtml = `<ul>${spec.appendix.limitations.map((item) => `<li><b>局限：</b>${escHtml(item)}</li>`).join('')}${spec.appendix.next_steps.map((item) => `<li><b>下一步：</b>${escHtml(item)}</li>`).join('')}</ul>${blindSpotsHtml}`;
 
-  const contentHtml = [methodSection.html, findingsSection.html, metricsSection.html].filter(Boolean).join('\n');
+  const contentHtml = [methodSection.html, cepSection.html, findingsSection.html, metricsSection.html].filter(Boolean).join('\n');
 
   const dynamicTocItems = [];
   for (const m of contentHtml.matchAll(/<section\b[^>]*\bclass="[^"]*\bsection\b[^"]*"[^>]*>/gi)) {
@@ -772,11 +792,17 @@ export async function runRenderCommand(argv) {
     cliFail(`render 前置校验失败（未写入任何文件）：\n- ${compiled.failures.join('\n- ')}`, 1);
   }
 
-  // Write BOTH report.md and report.html only after BOTH pass assembly cleanly
-  fs.mkdirSync(path.dirname(outMdPath), { recursive: true });
-  fs.mkdirSync(path.dirname(outHtmlPath), { recursive: true });
-  fs.writeFileSync(outMdPath, compiled.mdOutput, 'utf8');
-  fs.writeFileSync(outHtmlPath, compiled.htmlOutput, 'utf8');
+  // Write BOTH report.md and report.html atomically and verify non-empty parseable output on disk
+  try {
+    writeVerifiedReportPair({
+      htmlPath: outHtmlPath,
+      htmlContent: compiled.htmlOutput,
+      mdPath: outMdPath,
+      mdContent: compiled.mdOutput,
+    });
+  } catch (err) {
+    cliFail(`报告产物写盘核验失败（未覆盖既有文件）：${err.message}`, 1);
+  }
 
   return {
     code: 0,

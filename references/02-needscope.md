@@ -1,6 +1,6 @@
 # NeedScope 品牌情感定位诊断
 
-> 方法边界：NeedScope 是 Kantar 的品牌情感定位体系。本流程把公开框架用于社媒证据诊断，不声称替代 Kantar 的正式研究、常模、量表或授权交付。
+> 认识论档位：**实证诊断型透镜（Diagnostic Lenses）**。NeedScope 是 Kantar 的品牌情感定位体系。本流程将公开框架用于社媒证据诊断，不替代 Kantar 的正式常模、量表或授权研究；无外部 Brief 目标位时，仅忠实绘制实证落点与意图—感知差距，绝不杜撰目标迁移位置。
 
 ## 回答的问题
 
@@ -78,16 +78,18 @@ record_id | evidence_role | verbatim | need_expression | affiliation_axis
 - 至少记录一个竞争解释或反证；
 - 样本不足或来源单一时使用宽不确定性区间，并降低置信度。
 
-### 6. 定位判断
+### 6. 定位判断（实证落点与可选目标位）
 
-分别绘制：
+按实际可用证据分别绘制：
 
-- 当前品牌自述位置；
-- 当前消费者感知位置；
-- 竞品位置（如有）；
-- 目标位置（只有 Brief 或明确策略证据时才画）。
+- 当前品牌自述位置（`brand_intent`）；
+- 当前消费者感知位置（`consumer_experience`）；
+- 竞品参照位置（`competitor`，如有）；
+- 目标迁移位置（`desired`，**仅当项目存在外部 Brief 或明确策略依据时才绘制**）。
 
-点的位置表达相对方向，半透明 halo 表达不确定性，点之间的箭头表达差距或迁移路径；若需展示证据量，放在附录条形图并明确标注为编码样本分布而非品牌得分。
+当项目缺少外部 Brief 或目标定位依据时，在 `report-spec.json` 中**省略 `gap.desired_position`（或置 `null`）且不添加 `role: "desired"` 标记点**；极坐标轮盘仅绘制实证落点与不确定性虚线环，并在差距卡片中聚焦「品牌自述意图 vs 消费者实际体验」及竞品相对偏移，绝不强迫绘制虚假目标点或迁移箭头。
+
+点的位置表达相对方向，半透明 halo 表达不确定性，有明确目标位时以虚线箭头表达迁移路径；若需展示证据量，放在关键指标汇总表或附录条形图并明确标注为编码样本分布而非品牌得分。
 
 ### 7. 战略解释
 
@@ -95,7 +97,7 @@ record_id | evidence_role | verbatim | need_expression | affiliation_axis
 
 ## 报告表达
 
-将定位点极坐标（`angle_deg`、`radius`、`uncertainty_radius`）与迁移差距写入 `report-spec.json`（`method: "needscope"`），运行 `node "<Q>/scripts/quali.mjs" render <run-dir>` 一次编译同源 `report.md` 与单文件 `report.html`。主视觉采用瑞士纸白纯白极坐标配 `#E2E2DA` 同心环与清晰几何符号、不确定性虚线环、深朱红（`#AE3A28`）虚线迁移箭头与右侧齐整防碰撞中文编号目录，诚实呈现社媒诊断的相对区域与不确定性（区别于雷达图、六条独立进度条或正式常模测量）。
+将定位点极坐标（`angle_deg`、`radius`、`uncertainty_radius`）与定位差距（`gap.current_position`、`gap.explanation` 及**可选** `gap.desired_position`）写入 `report-spec.json`（`method: "needscope"`），运行 `node "<Q>/scripts/quali.mjs" render <run-dir>` 一次编译同源 `report.md` 与单文件 `report.html`。主视觉采用瑞士纸白纯白极坐标配 `#E2E2DA` 同心环与清晰几何符号、不确定性虚线环、深朱红（`#AE3A28`）虚线迁移箭头与右侧齐整防碰撞中文编号目录；省略 `desired_position` 且无 `desired` 标记点时自动隐藏目标图例与迁移箭头，仅呈现当前实证落点与意图—感知差距（区别于雷达图、六条独立进度条或正式常模测量）。
 
 推荐页面顺序：
 

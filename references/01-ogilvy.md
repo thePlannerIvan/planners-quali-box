@@ -1,17 +1,17 @@
 # Ogilvy 社交情绪洞察与战略提炼
 
-> 本流程保留原 Skill 多轮测试后形成的主题发现与深化路线。不要因为合并到工具箱而换成统一的轻量词频或固定聚类。
+> **认识论档位：策略激发型透镜（Generative Lenses）**。本流程保留原 Skill 多轮测试后形成的 L1–L4 下潜与文化张力倒逼机制（Big IdeaL = Cultural Tension ∩ Brand's Best Self，见 Mitchell & Shaw / Ogilvy & Mather, 2010）。不以规避风险为由把 L3/L4 降格为平淡的现象罗列，而是通过 `claim_nature` 显式分层：可回溯的 L1 表层与具象 L2 人性矛盾标为 `empirical`（语料实证），跨越表层倒逼出的高阶 L3 文化张力与条件性 L4 品牌信念假说标为 `generative_hypothesis`（激发性假说）。
 
 ## 回答的问题
 
 消费者表层话题下面有什么情绪与人性真相？不同话题之间形成怎样的文化张力？品牌是否有资格提出 Brand Big IdeaL？
 
-## 推理层级
+## 推理层级与假说分层
 
-- **L1 What**：人们在谈什么，可由脚本协助发现；
-- **L2 Why**：他们为什么在意，包含欲望、恐惧、矛盾与代价；
-- **L3 Culture**：多个 L2 共同指向的文化张力；
-- **L4 Brand Big IdeaL**：品牌能否以可信行动介入，只在证据充分时给出。
+- **L1 What**（`claim_nature: "empirical"`）：人们在谈什么，可由脚本协助发现并直接回溯原文；
+- **L2 Why**（`claim_nature: "empirical"`）：他们为什么在意，包含欲望、恐惧、矛盾与代价；
+- **L3 Culture**（`claim_nature: "generative_hypothesis"`，须以多条实证 L2 为底座）：多个 L2 共同指向的跨主题文化张力（旧规范 vs 新渴望及未解代价）；
+- **L4 Brand Big IdeaL**（`claim_nature: "generative_hypothesis"`）：品牌以自身最佳资产（Brand's Best Self）介入文化张力的可信行动假说，仅在品牌资格证据充分时给出，缺品牌材料时诚实止步 L3。
 
 ## 数据与预处理
 

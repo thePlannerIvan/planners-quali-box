@@ -131,6 +131,7 @@
       "type": "object",
       "minProperties": 1
     },
+    "cep_map": { "$ref": "#/$defs/cepMap" },
     "claim_refs": {
       "type": "array",
       "minItems": 1,
@@ -227,6 +228,37 @@
       "type": "array",
       "items": { "type": "string", "minLength": 1 }
     },
+    "cepMap": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["headline", "entries"],
+      "properties": {
+        "headline": { "type": "string", "minLength": 1 },
+        "caveat": { "type": "string", "minLength": 1 },
+        "entries": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["w_dimension", "trigger_moment", "evidence_ids"],
+            "properties": {
+              "w_dimension": {
+                "enum": ["Why", "When", "Where", "While", "With Whom", "With/For Whom", "With What", "hoW feeling"]
+              },
+              "trigger_moment": { "type": "string", "minLength": 1 },
+              "co_occurring_brands": { "$ref": "#/$defs/stringList" },
+              "opportunity_note": { "type": "string", "minLength": 1 },
+              "evidence_ids": {
+                "type": "array",
+                "minItems": 1,
+                "items": { "type": "string", "minLength": 1 }
+              }
+            }
+          }
+        }
+      }
+    },
     "ogilvyVisual": {
       "type": "object",
       "additionalProperties": false,
@@ -293,10 +325,10 @@
         "gap": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["current_position", "desired_position", "explanation"],
+          "required": ["current_position", "explanation"],
           "properties": {
             "current_position": { "type": "string", "minLength": 1 },
-            "desired_position": { "type": "string", "minLength": 1 },
+            "desired_position": { "type": ["string", "null"] },
             "explanation": { "type": "string", "minLength": 1 }
           }
         }
@@ -404,6 +436,21 @@
         }
       }
     },
+    "rdeStage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "codes"],
+      "properties": {
+        "label": { "type": "string", "minLength": 1 },
+        "codes": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "note": { "type": "string", "minLength": 1 },
+        "evidence_ids": { "$ref": "#/$defs/stringList" }
+      }
+    },
     "leviStraussVisual": {
       "type": "object",
       "additionalProperties": false,
@@ -432,6 +479,28 @@
             "explanation": { "type": "string", "minLength": 1 }
           }
         },
+        "semiotic_square": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["s1", "s2", "not_s1", "not_s2"],
+          "properties": {
+            "s1": { "type": "string", "minLength": 1 },
+            "s2": { "type": "string", "minLength": 1 },
+            "not_s1": { "type": "string", "minLength": 1 },
+            "not_s2": { "type": "string", "minLength": 1 },
+            "white_space_note": { "type": "string", "minLength": 1 }
+          }
+        },
+        "rde_codes": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["residual", "dominant", "emergent"],
+          "properties": {
+            "residual": { "$ref": "#/$defs/rdeStage" },
+            "dominant": { "$ref": "#/$defs/rdeStage" },
+            "emergent": { "$ref": "#/$defs/rdeStage" }
+          }
+        },
         "trend_hypotheses": {
           "type": "array",
           "minItems": 1,
@@ -451,6 +520,16 @@
         }
       }
     },
+    "jtbdForce": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["summary"],
+      "properties": {
+        "summary": { "type": "string", "minLength": 1 },
+        "strength": { "enum": ["strong", "moderate", "weak", "insufficient"] },
+        "evidence_ids": { "$ref": "#/$defs/stringList" }
+      }
+    },
     "jobsValueChainVisual": {
       "type": "object",
       "additionalProperties": false,
@@ -467,14 +546,26 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["attribute", "consequence", "value", "chain_type"],
+            "required": ["attribute", "consequence", "chain_type"],
             "properties": {
               "attribute": { "type": "string", "minLength": 1 },
               "consequence": { "type": "string", "minLength": 1 },
-              "value": { "type": "string", "minLength": 1 },
+              "value": { "type": ["string", "null"] },
               "chain_type": { "enum": ["explicit", "aggregated_hypothesis"] },
               "evidence_ids": { "$ref": "#/$defs/stringList" }
             }
+          }
+        },
+        "four_forces": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["push", "pull", "anxiety", "habit"],
+          "properties": {
+            "push": { "$ref": "#/$defs/jtbdForce" },
+            "pull": { "$ref": "#/$defs/jtbdForce" },
+            "anxiety": { "$ref": "#/$defs/jtbdForce" },
+            "habit": { "$ref": "#/$defs/jtbdForce" },
+            "switching_verdict": { "type": "string", "minLength": 1 }
           }
         },
         "barriers_and_alternatives": {
@@ -510,6 +601,22 @@
               "stage": { "type": "string", "minLength": 1 },
               "event": { "type": "string", "minLength": 1 },
               "actor_signal": { "type": "string" },
+              "evidence_ids": { "$ref": "#/$defs/stringList" }
+            }
+          }
+        },
+        "relationship_types": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["form", "signal"],
+            "properties": {
+              "form": { "type": "string", "minLength": 1 },
+              "cluster": { "type": "string", "minLength": 1 },
+              "trajectory": { "enum": ["deepening", "stable", "fragile", "fracturing"] },
+              "signal": { "type": "string", "minLength": 1 },
               "evidence_ids": { "$ref": "#/$defs/stringList" }
             }
           }
@@ -621,6 +728,8 @@
               "theme_id": { "type": "string", "minLength": 1 },
               "name": { "type": "string", "minLength": 1 },
               "definition": { "type": "string", "minLength": 1 },
+              "first_order_terms": { "$ref": "#/$defs/stringList" },
+              "aggregate_dimension": { "type": "string", "minLength": 1 },
               "count": { "type": "integer", "minimum": 0 },
               "denominator": { "type": "integer", "minimum": 1 },
               "percentage": { "type": "number", "minimum": 0, "maximum": 100 },

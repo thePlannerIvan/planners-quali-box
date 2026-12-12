@@ -1,10 +1,13 @@
 /**
- * planners-fact-check 进程内 ESM 直调 + 透明 CLI 子进程回退适配器（零外部依赖）。
- *
+ * AUTO-GENERATED FROM SHARED PRIMITIVE — DO NOT EDIT DIRECTLY.
+ * Canonical source in skills library: _shared/primitives/fact-check-client.mjs (sync via _maintenance/sync-shared-primitives.mjs)
  * ADR-0019 Sibling Sync Pair [fact-check-client]:
  *   - 01-data-analysis/planners-quali-box/scripts/lib/fact-check-client.mjs
  *   - 01-data-analysis/planners-quanti-box/scripts/lib/fact-check-client.mjs
  * Cross-repo parity test: _maintenance/test_shared_primitives_parity.mjs
+ */
+/**
+ * planners-fact-check 进程内 ESM 直调 + 透明 CLI 子进程回退适配器（零外部依赖）。
  *
  * 策略：
  *   1. 当未设置 PLANNERS_FORCE_CLI=1 且未通过 PLANNERS_FACT_CHECK_CLI 覆盖外部 CLI 路径，

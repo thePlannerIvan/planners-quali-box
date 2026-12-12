@@ -1,9 +1,12 @@
 /**
+ * AUTO-GENERATED FROM SHARED PRIMITIVE — DO NOT EDIT DIRECTLY.
+ * Canonical source in skills library: _shared/primitives/planners-modules.mjs (sync via _maintenance/sync-shared-primitives.mjs)
  * ADR-0019 Sibling Sync Pair [planners-modules]:
  *   - 01-data-analysis/planners-quali-box/scripts/lib/planners-modules.mjs
  *   - 01-data-analysis/planners-quanti-box/scripts/lib/planners-modules.mjs
  * Cross-repo parity test: _maintenance/test_shared_primitives_parity.mjs
- *
+ */
+/**
  * 兄弟技能（公共模组）解析适配器：只解析、不自动克隆安装。
  * 本 Skill 仅消费 `planners-fact-check`。
  *

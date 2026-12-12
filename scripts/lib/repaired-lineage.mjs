@@ -1,9 +1,12 @@
 /**
+ * AUTO-GENERATED FROM SHARED PRIMITIVE — DO NOT EDIT DIRECTLY.
+ * Canonical source in skills library: _shared/primitives/repaired-lineage.mjs (sync via _maintenance/sync-shared-primitives.mjs)
  * ADR-0019 Sibling Sync Pair [repaired-lineage]:
  *   - 01-data-analysis/planners-quali-box/scripts/lib/repaired-lineage.mjs
  *   - 01-data-analysis/planners-quanti-box/scripts/lib/repaired-lineage.mjs
  * Cross-repo parity test: _maintenance/test_shared_primitives_parity.mjs
- *
+ */
+/**
  * 修复溯源（Repaired Lineage）契约模块（零外部依赖）。
  *
  * 在不新增第四级来源等级（Provenance）、不改写 source-index/3.0.0 核心语义的前提下：

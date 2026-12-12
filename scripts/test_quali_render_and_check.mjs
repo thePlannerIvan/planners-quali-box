@@ -1700,4 +1700,644 @@ test('quali render and check prioritize immutable analysis-dataset.jsonl (regist
   assert.equal(siB.sources.some((s) => s.source_id === 'quali-renamed-v2'), true);
 });
 
+// ---------------------------------------------------------------------------
+// Slice 8 (v3.1 #03): Two-tier claim_nature (empirical vs generative_hypothesis)
+// ---------------------------------------------------------------------------
+
+test('claim_nature supports empirical (default when omitted) vs generative_hypothesis with restrained Swiss MD+HTML tags and rejects invalid values', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-claim-nature-'));
+  t.after(() => rmDir(dir));
+
+  const { runDir, claimLedger, reportSpec } = await createInductiveRun(dir);
+
+  // C01 omits claim_nature (must default to empirical -> 语料实证)
+  // C02 explicitly declares claim_nature: "generative_hypothesis" (must render -> 激发性假说)
+  const mixedClaims = structuredClone(claimLedger);
+  delete mixedClaims.claims[0].claim_nature;
+  mixedClaims.claims[1].claim_nature = 'generative_hypothesis';
+  fs.writeFileSync(path.join(runDir, 'claim-ledger.json'), JSON.stringify(mixedClaims, null, 2));
+
+  const ogilvySpec = {
+    ...structuredClone(reportSpec),
+    method: 'ogilvy',
+    meta: { ...reportSpec.meta, method_name: 'Ogilvy 消费者洞察' },
+    method_visual: {
+      headline: '从续费摩擦下潜至知情掌控张力',
+      levels: [
+        { level: 'L1', title: '表层观察', summary: '贬损者吐槽静默自动续费与离线丢稿。', status: 'supported' },
+        { level: 'L2', title: '人性真相', summary: '人们想托管省心，却害怕失去对花钱和草稿的掌控。', status: 'supported' },
+        { level: 'L3', title: '文化张力', summary: '平台默认自动化便利与用户知情自主权的对撞。', status: 'conditional' },
+      ],
+      tension: {
+        title: '默认托管 vs 知情掌控',
+        old_norm: '静默自动续费',
+        old_norm_evidence: '两位贬损者均反馈无弹窗提醒即扣款。',
+        new_desire: '提前透明告知与随时可控',
+        new_desire_evidence: '收到短信提醒的推荐者评价流程最省心。',
+        unresolved_cost: '用隐蔽续费换取短期留存正在侵蚀核心口碑。',
+      },
+    },
+  };
+  fs.writeFileSync(path.join(runDir, 'report-spec.json'), JSON.stringify(ogilvySpec, null, 2));
+
+  const renderRes = await runCli(['render', runDir]);
+  assert.equal(renderRes.status, 0, `render with claim_nature failed: ${renderRes.stderr}\n${renderRes.stdout}`);
+
+  const md = fs.readFileSync(path.join(runDir, 'report.md'), 'utf8');
+  const html = fs.readFileSync(path.join(runDir, 'report.html'), 'utf8');
+
+  // Both MD and HTML must clearly distinguish 语料实证 (default empirical) and 激发性假说 (generative_hypothesis)
+  assert.ok(md.includes('语料实证'), 'report.md must render 语料实证 for empirical/default claims');
+  assert.ok(md.includes('激发性假说'), 'report.md must render 激发性假说 for generative_hypothesis claims');
+  assert.ok(html.includes('语料实证'), 'report.html must render 语料实证 tag for empirical/default claims');
+  assert.ok(html.includes('激发性假说'), 'report.html must render 激发性假说 tag for generative_hypothesis claims');
+  assert.match(html, /data-claim-nature="empirical"/, 'report.html must tag default/empirical claim with data-claim-nature="empirical"');
+  assert.match(html, /data-claim-nature="generative_hypothesis"/, 'report.html must tag generative claim with data-claim-nature="generative_hypothesis"');
+  assert.doesNotMatch(html, /border-left\s*:/i, 'nature tags must respect Swiss Paper-White zero border-left rule');
+  assert.doesNotMatch(html, /border-radius\s*:\s*999px/i, 'nature tags must respect Swiss Paper-White 0px sharp geometry');
+
+  // Must pass full quali check
+  const chk = await runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(chk.status, 0, `check with claim_nature failed:\n${chk.stdout}\n${chk.stderr}`);
+
+  // Invalid claim_nature must fail schema/validation on render & check
+  const badClaims = structuredClone(mixedClaims);
+  badClaims.claims[0].claim_nature = 'wild_guess';
+  fs.writeFileSync(path.join(runDir, 'claim-ledger.json'), JSON.stringify(badClaims, null, 2));
+  const badRender = await runCli(['render', runDir]);
+  assert.equal(badRender.status, 1, 'invalid claim_nature must be rejected by render');
+  const badCheck = await runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(badCheck.status, 1, 'invalid claim_nature must be rejected by check');
+});
+
+// ---------------------------------------------------------------------------
+// Slice 9 (v3.1 #03): Cultural Semiotics (levi-strauss + Greimas Square + Williams RDE)
+// ---------------------------------------------------------------------------
+
+test('upgraded levi-strauss compiles optional semiotic_square and rde_codes with MD+HTML parity, evidence validation, Swiss 0px geometry, and legacy compatibility', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-cultural-semiotics-'));
+  t.after(() => rmDir(dir));
+
+  const { runDir, claimLedger, reportSpec } = await createInductiveRun(dir);
+
+  const semioticsClaims = structuredClone(claimLedger);
+  semioticsClaims.claims[0].claim_nature = 'empirical';
+  semioticsClaims.claims[1].claim_nature = 'generative_hypothesis';
+  fs.writeFileSync(path.join(runDir, 'claim-ledger.json'), JSON.stringify(semioticsClaims, null, 2));
+
+  const upgradedSpec = {
+    ...structuredClone(reportSpec),
+    method: 'levi-strauss',
+    meta: {
+      ...reportSpec.meta,
+      title: '订阅软件文化符号与趋势推演',
+      method_name: '文化符号与趋势推演',
+    },
+    method_visual: {
+      headline: '从黑箱默认续费向透明共治订阅的文化符号演进',
+      opposition: {
+        pole_a: '无缝自动托管',
+        pole_a_evidence: '自动续费与后台同步降低日常操作摩擦。',
+        pole_b: '显性自主掌控',
+        pole_b_evidence: '用户要求扣费前清晰触达并掌控本地草稿安全。',
+        mediator: '可预期的主动告知机制',
+        mediator_status: '早期涌现中介项',
+      },
+      transformation: {
+        formula: 'f_静默(便利) : f_中断(掌控) :: f_主动预告(掌控) : f_去黑箱(便利)',
+        explanation: '提前透明提醒把「扣费提醒」从合规负担反转为信任符号资产。',
+      },
+      semiotic_square: {
+        s1: '无缝自动托管',
+        s2: '显性自主掌控',
+        not_s1: '低摩擦半自动确认',
+        not_s2: '有边界的轻托管',
+        white_space_note: '「有边界的轻托管（~S2 → S1）」在不打断日常效率的前提下给出关键节点主权，是当前品类未被充分占据的信任空白位。',
+      },
+      rde_codes: {
+        residual: {
+          label: '买断制与明码凭证伦理',
+          codes: ['先告知再扣费的契约感', '本地文件实体留存安全感'],
+          note: '虽源自买断时代，但在高客单年付订阅中仍保持活跃情感共鸣（非失活陈迹）。',
+          evidence_ids: ['ev-01a', 'ev-02'],
+        },
+        dominant: {
+          label: '无摩擦默认自动续费',
+          codes: ['静默扣款与低触达邮件通知', '云端同步优先于本地草稿提示'],
+          note: '当前订阅软件默认商业与体验惯例。',
+          evidence_ids: ['ev-04'],
+        },
+        emergent: {
+          label: '可逆透明订阅与离线主权',
+          codes: ['扣费前双通道强提醒', '离线冲突可视化保护'],
+          note: '由少数提前短信触达正面反馈与弱网用户倒逼萌芽。',
+          evidence_ids: ['ev-03', 'ev-05'],
+        },
+      },
+      trend_hypotheses: [
+        {
+          title: '反静默订阅成为效率工具信任基线',
+          shift: '提前透明告知从边缘口碑分化点演进为主流品类标配。',
+          trigger: '老用户涨价抱怨叠加社媒公开曝光推动用户比对续费体验。',
+          observable_signal: '头部效率工具陆续上线短信与站内弹窗双提醒。',
+          invalidation: '若多数用户对无提醒自动扣款持续无感，则该趋势假设失效。',
+          confidence: '中',
+        },
+        {
+          title: '本地优先与云端同步并重的混合安全范式',
+          shift: '用户不再接受纯云端黑箱覆盖，转向可回滚的本地草稿主权。',
+          trigger: '移动弱网办公频次上升引发跨设备冲突吐槽。',
+          observable_signal: '产品发布说明与评测开始重点对比离线冲突保护能力。',
+          invalidation: '若全场景高速网络普及使离线编辑需求消失，则假设失效。',
+          confidence: '低',
+        },
+      ],
+    },
+  };
+
+  fs.writeFileSync(path.join(runDir, 'report-spec.json'), JSON.stringify(upgradedSpec, null, 2));
+  const renderRes = await runCli(['render', runDir]);
+  assert.equal(renderRes.status, 0, `upgraded levi-strauss render failed: ${renderRes.stderr}\n${renderRes.stdout}`);
+
+  const md = fs.readFileSync(path.join(runDir, 'report.md'), 'utf8');
+  const html = fs.readFileSync(path.join(runDir, 'report.html'), 'utf8');
+
+  for (const token of [
+    '文化符号与趋势推演',
+    '无缝自动托管',
+    '显性自主掌控',
+    '低摩擦半自动确认',
+    '有边界的轻托管',
+    '有边界的轻托管（~S2 → S1）',
+    '买断制与明码凭证伦理',
+    '无摩擦默认自动续费',
+    '可逆透明订阅与离线主权',
+    '先告知再扣费的契约感',
+    '扣费前双通道强提醒',
+    '激发性假说',
+    'E01',
+    'E03',
+    'E05',
+  ]) {
+    assert.ok(md.includes(token), `upgraded levi-strauss report.md missing: ${token}`);
+    assert.ok(html.includes(token), `upgraded levi-strauss report.html missing: ${token}`);
+  }
+
+  assert.match(html, /data-diagram="levi-strauss-topology"/);
+  assert.match(html, /data-has-semiotic-square="true"/);
+  assert.match(html, /data-has-rde="true"/);
+  assert.match(html, /对立/);
+  assert.match(html, /矛盾/);
+  assert.match(html, /蕴含/);
+  assert.doesNotMatch(html, /\brx="(?:[89]|1[0-4])"/, 'semiotic square & RDE SVG must use 0px Swiss geometry');
+  assert.doesNotMatch(html, /status-pill/, 'must use Swiss status-tag, never legacy status-pill');
+
+  // Must pass full quali check cleanly (no unregistered numbers from SVG!)
+  const chk = await runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(chk.status, 0, `upgraded levi-strauss check failed:\n${chk.stdout}\n${chk.stderr}`);
+
+  // Unknown evidence_id inside rde_codes MUST be caught by render
+  const badEvSpec = structuredClone(upgradedSpec);
+  badEvSpec.method_visual.rde_codes.emergent.evidence_ids = ['ev-nonexistent'];
+  fs.writeFileSync(path.join(runDir, 'report-spec.json'), JSON.stringify(badEvSpec, null, 2));
+  const badEvRes = await runCli(['render', runDir]);
+  assert.equal(badEvRes.status, 1, 'unknown evidence_id in rde_codes must fail render');
+
+  // Incomplete semiotic_square (missing not_s2) MUST fail schema validation
+  const badSqSpec = structuredClone(upgradedSpec);
+  delete badSqSpec.method_visual.semiotic_square.not_s2;
+  fs.writeFileSync(path.join(runDir, 'report-spec.json'), JSON.stringify(badSqSpec, null, 2));
+  const badSqRes = await runCli(['render', runDir]);
+  assert.equal(badSqRes.status, 1, 'incomplete semiotic_square must fail schema validation');
+
+  // Legacy levi-strauss (WITHOUT semiotic_square and rde_codes) MUST still render & check cleanly
+  const legacySpec = structuredClone(upgradedSpec);
+  delete legacySpec.method_visual.semiotic_square;
+  delete legacySpec.method_visual.rde_codes;
+  fs.writeFileSync(path.join(runDir, 'report-spec.json'), JSON.stringify(legacySpec, null, 2));
+  const legacyRender = await runCli(['render', runDir]);
+  assert.equal(legacyRender.status, 0, `legacy levi-strauss render failed: ${legacyRender.stderr}`);
+  const legacyHtml = fs.readFileSync(path.join(runDir, 'report.html'), 'utf8');
+  assert.doesNotMatch(legacyHtml, /data-has-semiotic-square="true"/);
+  assert.doesNotMatch(legacyHtml, /data-has-rde="true"/);
+  const legacyChk = await runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(legacyChk.status, 0, `legacy levi-strauss check failed:\n${legacyChk.stdout}\n${legacyChk.stderr}`);
+});
+
+// ---------------------------------------------------------------------------
+// Slice 10 (v3.1 #03): JTBD Four Forces + Empirical Unbinding (optional acv_chains[].value)
+// ---------------------------------------------------------------------------
+
+test('jobs-value-chain supports 2-step A→C chains (omitted/null value) and Four Forces balance diagram in MD, HTML, and quali check', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-jtbd-four-forces-'));
+  t.after(() => rmDir(dir));
+
+  const { runDir, reportSpec } = await createInductiveRun(dir);
+  const jtbdSpec = {
+    ...structuredClone(reportSpec),
+    method: 'jobs-value-chain',
+    meta: {
+      ...reportSpec.meta,
+      title: '订阅续费与移动办公切换四力诊断',
+      method_name: '消费任务与价值链诊断',
+    },
+    method_visual: {
+      headline: '切换受阻于迁移焦虑与既有同步习惯，部分语料仅支撑属性→后果双段链',
+      context_trigger: '年付扣款临近且移动端弱网出差频发',
+      context_evidence: '多位受访者在续费节点与离线编辑冲突时萌生替换念头。',
+      core_job: '在不丢失草稿与不被静默扣费的前提下完成跨端日常写作',
+      job_outcome: '扣费前知情可控、弱网离线编辑零丢稿',
+      acv_chains: [
+        {
+          attribute: '年付前两天短信提醒',
+          consequence: '清晰掌握扣费节点并主动做续订决策',
+          value: '被尊重的长期省心与消费掌控感',
+          chain_type: 'explicit',
+          evidence_ids: ['ev-03'],
+        },
+        {
+          attribute: '移动端本地草稿保护机制缺失',
+          consequence: '外出弱网编辑后出现同步冲突与草稿丢失',
+          chain_type: 'explicit',
+          evidence_ids: ['ev-04', 'ev-05'],
+        },
+        {
+          attribute: '续费通知仅发往易被折叠的邮件渠道',
+          consequence: '老用户未察觉涨价与扣款窗口而产生背刺感',
+          value: null,
+          chain_type: 'aggregated_hypothesis',
+          evidence_ids: ['ev-01a', 'ev-02'],
+        },
+      ],
+      four_forces: {
+        push: {
+          summary: '静默扣款、客服等待与弱网丢稿持续累积退出推力。',
+          strength: 'strong',
+          evidence_ids: ['ev-01a', 'ev-04'],
+        },
+        pull: {
+          summary: '竞品承诺透明续费提醒与本地优先离线保护形成吸引力。',
+          strength: 'moderate',
+          evidence_ids: ['ev-03'],
+        },
+        anxiety: {
+          summary: '担心切换新工具后历史文档迁移错位或学习成本偏高。',
+          strength: 'moderate',
+          evidence_ids: ['ev-05'],
+        },
+        habit: {
+          summary: '核心同步功能顺手且已沉淀日常工作流，形成强劲既有惯性。',
+          strength: 'strong',
+          evidence_ids: ['ev-01b'],
+        },
+        switching_verdict: '当前 Push 强但 Habit 仍稳固；仅当新方案同步消除迁移焦虑并兑现离线可靠性时，推动力才会越过切换临界线。',
+      },
+      barriers_and_alternatives: [
+        { kind: 'barrier', label: '邮箱提醒沉底', detail: '续费通知被折叠进垃圾箱导致错过窗口。' },
+      ],
+    },
+  };
+
+  fs.writeFileSync(path.join(runDir, 'report-spec.json'), JSON.stringify(jtbdSpec, null, 2));
+  const res = await runCli(['render', runDir]);
+  assert.equal(res.status, 0, `JTBD four_forces + 2-step A→C render failed:\n${res.stderr}\n${res.stdout}`);
+
+  const md = fs.readFileSync(path.join(runDir, 'report.md'), 'utf8');
+  const html = fs.readFileSync(path.join(runDir, 'report.html'), 'utf8');
+
+  for (const token of [
+    '个人价值待验证',
+    '现状推力',
+    '新方案拉力',
+    '新方案焦虑',
+    '既有习惯惯性',
+    '静默扣款、客服等待与弱网丢稿持续累积退出推力。',
+    '核心同步功能顺手且已沉淀日常工作流，形成强劲既有惯性。',
+    '切换临界线',
+  ]) {
+    assert.ok(md.includes(token), `JTBD report.md missing: ${token}`);
+    assert.ok(html.includes(token), `JTBD report.html missing: ${token}`);
+  }
+  assert.doesNotMatch(md, /\bundefined\b|\bnull\b/, 'JTBD report.md must not leak undefined/null for omitted value');
+  assert.doesNotMatch(html, /\bundefined\b|→\s*null/, 'JTBD report.html must not leak undefined/null for omitted value');
+  assert.match(html, /data-subdiagram="jobs-four-forces"/, 'JTBD SVG must include Four Forces balance subdiagram');
+  assert.doesNotMatch(html, /\brx="(?:[89]|1[0-4])"|status-pill/, 'JTBD SVG/HTML must obey Swiss 0px geometry and zero status-pill');
+
+  const chk = await runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(chk.status, 0, `JTBD four_forces check failed:\n${chk.stdout}\n${chk.stderr}`);
+});
+
+// ---------------------------------------------------------------------------
+// Slice 11 (v3.1 #03): Brand Relationship Fournier 15-Form Strip (NO radar/score)
+// ---------------------------------------------------------------------------
+
+test('brand-relationship renders Fournier relationship_types strip in MD, SVG/HTML, and passes quali check without radar or composite score', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-brq-fournier-'));
+  t.after(() => rmDir(dir));
+
+  const { runDir, reportSpec } = await createInductiveRun(dir);
+  const brqSpec = {
+    ...structuredClone(reportSpec),
+    method: 'brand-relationship',
+    meta: {
+      ...reportSpec.meta,
+      title: '订阅软件消费者—品牌关系形态与 BRQ 诊断',
+      method_name: '品牌关系诊断',
+    },
+    method_visual: {
+      headline: '核心用户以权宜婚姻维持使用，续费摩擦触发局部敌意裂变',
+      diagnostic_level: 'full_relationship',
+      events: [
+        { stage: '日常依赖', event: '凭借核心同步能力建立高频使用习惯', actor_signal: '功能黏性', evidence_ids: ['ev-01b', 'ev-03'] },
+        { stage: '信任冲击', event: '年付静默扣款与涨价通知缺位引发反弹', actor_signal: '契约失信', evidence_ids: ['ev-01a', 'ev-02'] },
+        { stage: '边缘流失', event: '弱网丢稿叠加客服失联加速关系裂变', actor_signal: '修复失败', evidence_ids: ['ev-04', 'ev-05'] },
+      ],
+      relationship_types: [
+        {
+          form: 'Marriages of Convenience（权宜婚姻）',
+          cluster: '场景/功能与默认型',
+          trajectory: 'fragile',
+          signal: '用户明确认可核心同步功能够用，但因续费与离线体验受损仅靠迁移成本维系留存。',
+          evidence_ids: ['ev-01b', 'ev-05'],
+        },
+        {
+          form: 'Best Friendships（挚友）',
+          cluster: '正向深绑',
+          trajectory: 'stable',
+          signal: '提前收到短信提醒的年付推荐者将产品视作省心可靠的日常工具伙伴。',
+          evidence_ids: ['ev-03'],
+        },
+        {
+          form: 'Enmities（敌意/怨偶）',
+          cluster: '负向/压迫型',
+          trajectory: 'fracturing',
+          signal: '遭遇无提醒扣款与客服失联的贬损者产生明显背刺感与主动劝退情绪。',
+          evidence_ids: ['ev-01a', 'ev-02', 'ev-04'],
+        },
+      ],
+      dimensions: [
+        { name: '爱与激情', status: 'insufficient', summary: '仅见工具省心评价，缺少高情绪依恋原音。', evidence_ids: ['ev-03'] },
+        { name: '相互依赖', status: 'supported', summary: '高频跨端写作与同步构成日常行为嵌入。', evidence_ids: ['ev-01b', 'ev-05'] },
+        { name: '品牌伙伴质量', status: 'mixed', summary: '核心功能可靠但扣款通知与客服响应显著失职。', counter: '短信触达者认为流程透明顺畅。', evidence_ids: ['ev-01a', 'ev-03', 'ev-04'] },
+      ],
+      maintenance_and_fracture: {
+        maintenance: '核心同步工具顺手且短信提醒触达清晰时可稳住伙伴信任。',
+        fracture: '静默续费、涨价通知缺位与弱网丢稿叠加造成契约背叛感。',
+      },
+    },
+  };
+
+  fs.writeFileSync(path.join(runDir, 'report-spec.json'), JSON.stringify(brqSpec, null, 2));
+  const res = await runCli(['render', runDir]);
+  assert.equal(res.status, 0, `BRQ Fournier render failed:\n${res.stderr}\n${res.stdout}`);
+
+  const md = fs.readFileSync(path.join(runDir, 'report.md'), 'utf8');
+  const html = fs.readFileSync(path.join(runDir, 'report.html'), 'utf8');
+
+  for (const token of [
+    'Marriages of Convenience（权宜婚姻）',
+    'Best Friendships（挚友）',
+    'Enmities（敌意/怨偶）',
+    '场景/功能与默认型',
+    '正向深绑',
+    '负向/压迫型',
+    '脆弱波动',
+    '裂变/疏离',
+  ]) {
+    assert.ok(md.includes(token), `BRQ report.md missing: ${token}`);
+    assert.ok(html.includes(token), `BRQ report.html missing: ${token}`);
+  }
+  assert.match(html, /data-diagram="brand-relationship-forms"/, 'BRQ HTML must render Fournier relationship forms SVG strip');
+  assert.doesNotMatch(html, /综合总分\s*[:：]?\s*\d|BRQ\s*总分/i, 'BRQ must NEVER emit composite numeric score');
+  assert.doesNotMatch(html, /<polygon\b[^>]*radar/i, 'BRQ must NEVER render radar chart');
+  assert.doesNotMatch(html, /\brx="(?:[89]|1[0-4])"|status-pill/, 'BRQ forms strip must obey Swiss 0px geometry and zero status-pill');
+
+  const chk = await runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(chk.status, 0, `BRQ Fournier check failed:\n${chk.stdout}\n${chk.stderr}`);
+});
+
+// ---------------------------------------------------------------------------
+// Slice 12 (v3.1 #03): NeedScope Empirical Unbinding (optional/null desired_position)
+// ---------------------------------------------------------------------------
+
+test('needscope allows omitted or null gap.desired_position without fabricating target dot or migration arrow', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-needscope-unbind-'));
+  t.after(() => rmDir(dir));
+
+  const { runDir, reportSpec } = await createInductiveRun(dir);
+
+  for (const variant of ['omitted', 'null']) {
+    const gapObj = variant === 'null'
+      ? {
+          current_position: '品牌意图位于 Blue 理性胜任区，消费者体验滑向 Brown 谨慎顾虑区',
+          desired_position: null,
+          explanation: '当前项目未提供外部 Brief 目标位，仅基于实证语料呈现官方意图、消费感知与竞品参照之间的偏移。',
+        }
+      : {
+          current_position: '品牌意图位于 Blue 理性胜任区，消费者体验滑向 Brown 谨慎顾虑区',
+          explanation: '当前项目未提供外部 Brief 目标位，仅基于实证语料呈现官方意图、消费感知与竞品参照之间的偏移。',
+        };
+
+    const nsSpec = {
+      ...structuredClone(reportSpec),
+      method: 'needscope',
+      meta: {
+        ...reportSpec.meta,
+        title: '无 Brief 情境下的 NeedScope 社媒实证诊断',
+        method_name: 'NeedScope 情感定位诊断',
+      },
+      method_visual: {
+        headline: '官方理性掌控表达与用户续费谨慎顾虑之间存在明显象限错位',
+        markers: [
+          { label: '官方意图', role: 'brand_intent', angle_deg: 208, radius: 0.66, uncertainty_radius: 0.12, space: 'Blue', note: '强调专业同步与省心掌控' },
+          { label: '消费者体验', role: 'consumer_experience', angle_deg: 262, radius: 0.58, uncertainty_radius: 0.16, space: 'Brown', note: '担心静默扣款与丢稿风险' },
+          { label: '参照竞品', role: 'competitor', angle_deg: 325, radius: 0.62, uncertainty_radius: 0.14, space: 'Orange', note: '以透明提醒塑造亲和信任' },
+        ],
+        gap: gapObj,
+      },
+    };
+
+    fs.writeFileSync(path.join(runDir, 'report-spec.json'), JSON.stringify(nsSpec, null, 2));
+    const res = await runCli(['render', runDir]);
+    assert.equal(res.status, 0, `NeedScope (${variant}) render failed:\n${res.stderr}\n${res.stdout}`);
+
+    const md = fs.readFileSync(path.join(runDir, 'report.md'), 'utf8');
+    const html = fs.readFileSync(path.join(runDir, 'report.html'), 'utf8');
+
+    assert.doesNotMatch(md, /\bundefined\b|\bnull\b/, `NeedScope (${variant}) md leaked undefined/null`);
+    assert.doesNotMatch(html, /\bundefined\b|→\s*null/, `NeedScope (${variant}) html leaked undefined/null`);
+    assert.doesNotMatch(html, /marker-end="url\(#ns-arr/, `NeedScope (${variant}) must NOT draw migration arrow when no desired marker`);
+    assert.doesNotMatch(html, /◆ 目标迁移/, `NeedScope (${variant}) legend header must omit desired role when no desired marker`);
+    assert.match(html, /data-has-desired="false"/, `NeedScope (${variant}) SVG must declare data-has-desired="false"`);
+    assert.ok(md.includes('无外部 Brief 目标位') || md.includes('意图—感知差距'), `NeedScope (${variant}) md must explain empirical gap without target`);
+    assert.ok(html.includes(gapObj.current_position), `NeedScope (${variant}) html missing current_position`);
+
+    const chk = await runCli(['check', runDir, '--no-register-handoff']);
+    assert.equal(chk.status, 0, `NeedScope (${variant}) check failed:\n${chk.stdout}\n${chk.stderr}`);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Slice 13 (v3.1 #03): Gioia 3-Tier Inductive Ladder (first_order_terms + aggregate_dimension)
+// ---------------------------------------------------------------------------
+
+test('inductive-thematic supports Gioia 3-tier ladder (first_order_terms + aggregate_dimension) in MD, HTML, and quali check', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-gioia-ladder-'));
+  t.after(() => rmDir(dir));
+
+  const { runDir, reportSpec } = await createInductiveRun(dir);
+  const gioiaSpec = structuredClone(reportSpec);
+  gioiaSpec.method_visual.themes[0].first_order_terms = [
+    '自动续费前完全没有弹窗提醒',
+    '续费提示藏在邮箱垃圾箱里很劝退',
+    '年付前两天收到了短信提醒',
+  ];
+  gioiaSpec.method_visual.themes[0].aggregate_dimension = '契约透明度与主动掌控感';
+  gioiaSpec.method_visual.themes[1].first_order_terms = [
+    '移动端离线编辑经常同步冲突',
+    '移动端离线编辑还是会丢草稿',
+  ];
+  gioiaSpec.method_visual.themes[1].aggregate_dimension = '多端可靠性底线';
+
+  fs.writeFileSync(path.join(runDir, 'report-spec.json'), JSON.stringify(gioiaSpec, null, 2));
+  const res = await runCli(['render', runDir]);
+  assert.equal(res.status, 0, `Gioia inductive-thematic render failed:\n${res.stderr}\n${res.stdout}`);
+
+  const md = fs.readFileSync(path.join(runDir, 'report.md'), 'utf8');
+  const html = fs.readFileSync(path.join(runDir, 'report.html'), 'utf8');
+
+  for (const token of [
+    '自动续费前完全没有弹窗提醒',
+    '续费提示藏在邮箱垃圾箱里很劝退',
+    '契约透明度与主动掌控感',
+    '移动端离线编辑经常同步冲突',
+    '多端可靠性底线',
+  ]) {
+    assert.ok(md.includes(token), `Gioia report.md missing: ${token}`);
+    assert.ok(html.includes(token), `Gioia report.html missing: ${token}`);
+  }
+  assert.match(html, /class="gioia-ladder"/, 'Gioia HTML must render .gioia-ladder structured 3-tier progression');
+  assert.doesNotMatch(html, /border-left\s*:/i, 'Gioia HTML must have zero decorative border-left');
+  assert.doesNotMatch(html, /border-radius\s*:\s*10px/i, 'Gioia HTML must use Swiss 0px sharp geometry');
+
+  const chk = await runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(chk.status, 0, `Gioia check failed:\n${chk.stdout}\n${chk.stderr}`);
+});
+
+// ---------------------------------------------------------------------------
+// Slice 14 (v3.1 #03): CEP 7W Auxiliary Lens Block (MD + borderless Swiss SVG + Sticky TOC + check validation)
+// ---------------------------------------------------------------------------
+
+test('top-level cep_map 7W auxiliary lens renders in MD and HTML (with borderless cep-7w-map SVG and Sticky Left TOC link), and validates evidence_ids in render and check', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-cep-7w-'));
+  t.after(() => rmDir(dir));
+
+  const { runDir, reportSpec } = await createInductiveRun(dir);
+  const cepSpec = structuredClone(reportSpec);
+  cepSpec.meta.auxiliary_lenses = ['CEP 7W 品类入口图谱'];
+  cepSpec.cep_map = {
+    headline: '跨端效率工具 7W 品类入口图谱（触发场景与品牌共现）',
+    caveat: '定性候选触发场景，仅基于本批开放题提炼品类入口线索，绝非定量心智显著性（Mental Availability / Salience）得分。',
+    entries: [
+      {
+        w_dimension: 'Why',
+        trigger_moment: '避免跨设备写稿丢失并保持多端实时同步',
+        co_occurring_brands: ['竞品云文档A'],
+        opportunity_note: '同步稳定性仍是核心进入动机，但离线弱网保护存在明显空白。',
+        evidence_ids: ['ev-01b', 'ev-05'],
+      },
+      {
+        w_dimension: 'When',
+        trigger_moment: '年付自动续费扣款前两天提醒窗口期',
+        co_occurring_brands: ['竞品笔记B'],
+        opportunity_note: '续费前触达透明度直接影响留存或转向竞品检索。',
+        evidence_ids: ['ev-01a', 'ev-03'],
+      },
+      {
+        w_dimension: 'Where',
+        trigger_moment: '出差高铁或飞机等弱网移动场景',
+        opportunity_note: '强离线可用与冲突恢复可建立鲜明场景心智联想。',
+        evidence_ids: ['ev-04'],
+      },
+      {
+        w_dimension: 'While',
+        trigger_moment: '外出途中整理会议纪要并准备导出交付',
+        evidence_ids: ['ev-04', 'ev-05'],
+      },
+      {
+        w_dimension: 'With/For Whom',
+        trigger_moment: '老用户续订评估或向团队成员推荐省心工具时',
+        evidence_ids: ['ev-02', 'ev-03'],
+      },
+      {
+        w_dimension: 'With What',
+        trigger_moment: '搭配手机短信提醒与邮箱账单管理订阅支出',
+        evidence_ids: ['ev-02', 'ev-03'],
+      },
+      {
+        w_dimension: 'hoW feeling',
+        trigger_moment: '被静默扣款后感到失控与背刺，急寻更透明替代品',
+        co_occurring_brands: ['开源本地工具C'],
+        opportunity_note: '情绪触发点往往加速竞品切换检索。',
+        evidence_ids: ['ev-01a', 'ev-02'],
+      },
+    ],
+  };
+
+  fs.writeFileSync(path.join(runDir, 'report-spec.json'), JSON.stringify(cepSpec, null, 2));
+  const res = await runCli(['render', runDir]);
+  assert.equal(res.status, 0, `CEP 7W render failed:\n${res.stderr}\n${res.stdout}`);
+
+  const md = fs.readFileSync(path.join(runDir, 'report.md'), 'utf8');
+  const html = fs.readFileSync(path.join(runDir, 'report.html'), 'utf8');
+
+  for (const token of [
+    '跨端效率工具 7W 品类入口图谱（触发场景与品牌共现）',
+    '避免跨设备写稿丢失并保持多端实时同步',
+    '出差高铁或飞机等弱网移动场景',
+    '被静默扣款后感到失控与背刺，急寻更透明替代品',
+    '竞品云文档A',
+    '开源本地工具C',
+    'Mental Availability',
+    'Why',
+    'When',
+    'Where',
+    'While',
+    'With/For Whom',
+    'With What',
+    'hoW feeling',
+  ]) {
+    assert.ok(md.includes(token), `CEP 7W report.md missing: ${token}`);
+    assert.ok(html.includes(token), `CEP 7W report.html missing: ${token}`);
+  }
+  assert.match(html, /id="auxiliary-cep"/, 'CEP 7W HTML must render #auxiliary-cep section');
+  assert.match(html, /href="#auxiliary-cep"/, 'Sticky Left TOC Rail must automatically link to #auxiliary-cep');
+  assert.match(html, /<svg\b[^>]*class="[^"]*method-svg[^"]*"[^>]*data-diagram="cep-7w-map"/, 'CEP 7W HTML must render publication-grade borderless SVG diagram cep-7w-map');
+  assert.doesNotMatch(html, /border-left\s*:/i, 'CEP 7W HTML must not contain decorative border-left');
+  assert.doesNotMatch(html, /\brx="(?:[89]|1[0-4])"|status-pill/, 'CEP 7W SVG/HTML must obey Swiss 0px geometry and zero status-pill');
+
+  const chk = await runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(chk.status, 0, `CEP 7W check failed:\n${chk.stdout}\n${chk.stderr}`);
+
+  // Negative check: unknown evidence_id in cep_map must fail both render and check
+  const badCep = structuredClone(cepSpec);
+  badCep.cep_map.entries[0].evidence_ids = ['ev-nonexistent-999'];
+  fs.writeFileSync(path.join(runDir, 'report-spec.json'), JSON.stringify(badCep, null, 2));
+
+  const badRender = await runCli(['render', runDir]);
+  assert.equal(badRender.status, 1, 'render must reject unknown evidence_id in cep_map');
+  assert.match(badRender.stderr, /cep_map|ev-nonexistent-999/);
+
+  const badCheck = await runCli(['check', runDir, '--no-register-handoff']);
+  assert.equal(badCheck.status, 1, 'check must reject unknown evidence_id in cep_map');
+  assert.ok(
+    JSON.parse(badCheck.stdout).errors.some((e) => e.code === 'unknown_cep_evidence_id'),
+    `expected unknown_cep_evidence_id error, got ${badCheck.stdout}`,
+  );
+});
+
+
+
+
+
 

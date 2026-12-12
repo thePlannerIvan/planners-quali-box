@@ -18,6 +18,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { cliFail, isBlank, parseStrictArgs, strFlag } from './cli-args.mjs';
+import { tokenizeDelimited } from './delimited-parser.mjs';
 import { resolveFactCheckCli } from './fact-check-client.mjs';
 import { sha256 } from './json-hash.mjs';
 import { runIngestFromQuantiAnalysis } from './quanti-ingest.mjs';
@@ -87,58 +88,15 @@ planners-fact-check 批量写入与盖章 source-index.json（source-index/3.0.0
 `;
 
 /**
- * RFC-4180 分隔文本解析：支持引号内嵌换行、双引号转义与 UTF-8 BOM；
- * 仅在字段开头进入引号模式，避免字段中段寸号（如 15" 屏）破坏解析。
+ * RFC-4180 分隔文本解析（委托共享内核 delimited-parser.mjs）：
+ * 支持引号内嵌换行、双引号转义与 UTF-8 BOM，严格拒收未闭合引号与重名表头列。
  */
 export function parseDelimited(text, delimiter) {
-  const physicalLines = text.length === 0 ? 0 : text.split(/\r\n|\n|\r/).length;
-  const rows = [];
-  let row = [];
-  let field = '';
-  let quoted = false;
-  let quoteStartRow = 1;
-
-  for (let i = 0; i < text.length; i += 1) {
-    const ch = text[i];
-    if (quoted) {
-      if (ch === '"') {
-        if (text[i + 1] === '"') {
-          field += '"';
-          i += 1;
-        } else {
-          quoted = false;
-        }
-      } else {
-        field += ch;
-      }
-    } else if (ch === '"' && field.length === 0) {
-      quoted = true;
-      quoteStartRow = rows.length + 1;
-    } else if (ch === delimiter) {
-      row.push(field);
-      field = '';
-    } else if (ch === '\r') {
-      if (text[i + 1] === '\n') i += 1;
-      row.push(field);
-      rows.push(row);
-      row = [];
-      field = '';
-    } else if (ch === '\n') {
-      row.push(field);
-      rows.push(row);
-      row = [];
-      field = '';
-    } else {
-      field += ch;
-    }
-  }
-  if (quoted) {
-    cliFail(`CSV/TSV 语法错误：第 ${quoteStartRow} 逻辑行起存在未闭合引号（拒绝静默吞并后续记录）`, 1);
-  }
-  if (field.length > 0 || row.length > 0) {
-    row.push(field);
-    rows.push(row);
-  }
+  const { rows, physicalLines } = tokenizeDelimited(text, delimiter, {
+    onUnclosedQuote: (quoteStartRow) => {
+      cliFail(`CSV/TSV 语法错误：第 ${quoteStartRow} 逻辑行起存在未闭合引号（拒绝静默吞并后续记录）`, 1);
+    },
+  });
   if (rows.length === 0) return { records: [], physicalLines };
 
   const headers = rows[0].map((value, index) => (index === 0 ? value.replace(/^\uFEFF/, '') : value));

@@ -15,7 +15,7 @@ import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { runVisualSmokeBatch } from './lib/visual-smoke-core.mjs';
-import { escXml, renderHorizontalBarChartSvg } from './lib/svg-layout.mjs';
+import { escXml, renderHorizontalBarChartSvg, wrapSvgLines } from './lib/svg-layout.mjs';
 import { escHtml, renderMethodSection } from './lib/method-renderers.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -1773,3 +1773,373 @@ test('Q-04 Progressive Disclosure: consolidates theme/claim hierarchy, caps inli
   assert.equal(tamperRes.status, 1, 'tampering folded report.html must fail SHA-256 parity check');
   assert.match(tamperRes.stdout, /report_out_of_sync_with_spec/);
 });
+
+// ---------------------------------------------------------------------------
+// 10. Ticket #03 (v3.1 Port): Headless Chromium visual-smoke across Cultural Semiotics (RDE + Greimas + claim_nature),
+//     JTBD Four Forces + 2-step A→C, Fournier 15-form strip, NeedScope without desired_position, Gioia 3-tier + CEP 7W SVG
+// ---------------------------------------------------------------------------
+
+test('v3.1 upgraded methods (Cultural Semiotics RDE + Greimas, JTBD Four Forces + A→C, Fournier forms, NeedScope unbinding, Gioia + CEP 7W SVG) pass Swiss invariants, quali check, and headless Chromium visual-smoke with 0 clips/overlaps', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-v31-vsmoke-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+  const v31Cases = [
+    {
+      id: 'v31-semiotics',
+      slug: 'levi-strauss',
+      name: '文化符号与趋势推演',
+      addGenerativeClaim: true,
+      methodVisual: {
+        headline: '硬核装备主义向轻日常隐性机能的文化符号演进',
+        opposition: {
+          pole_a: '极限专业与重装防御',
+          pole_a_evidence: '以硬壳防护与高强度参数证明专业可靠。',
+          pole_b: '轻装日常与无感随行',
+          pole_b_evidence: '追求日常通勤不勒肩、不显眼的轻松陪伴。',
+          mediator: '隐性承托的轻日常装备',
+          mediator_status: '早期涌现中介项',
+        },
+        transformation: {
+          formula: 'f_防护(专业) : f_轻盈(日常) :: f_隐性承托(日常) : f_去冗余(专业)',
+          explanation: '专业可靠性正从外显的重装硬壳符号，转化为藏在日常轻装中的隐性结构承托。',
+        },
+        semiotic_square: {
+          s1: '极限专业重装',
+          s2: '轻装日常松弛',
+          not_s1: '去冗余轻量实用',
+          not_s2: '有底线的结构防护',
+          white_space_note: '「有底线的结构防护（~S2 → S1）」与「去冗余轻量实用（~S1 → S2）」交汇处形成日常隐性机能空白位。',
+        },
+        rde_codes: {
+          residual: {
+            label: '耐用器物与克制工艺观',
+            codes: ['结实耐用不娇气', '拒绝浮夸花哨装饰'],
+            note: '延续自传统实用装备伦理，在通勤场景中仍具活跃生命力。',
+            evidence_ids: ['ev-01', 'ev-04'],
+          },
+          dominant: {
+            label: '极限参数与战术风炫耀',
+            codes: ['高海拔极端工况叙事', '外显厚重硬壳与多口袋结构'],
+            note: '当前户外机能品类的主流默认传播与设计规范。',
+            evidence_ids: ['ev-03'],
+          },
+          emergent: {
+            label: '无感隐性机能与双态切换',
+            codes: ['通勤与近郊无缝兼容', '轻量高弹隐性背负承托'],
+            note: '在城市近郊轻徒步与高频通勤交界处萌芽的新编码。',
+            evidence_ids: ['ev-01', 'ev-02'],
+          },
+        },
+        trend_hypotheses: [
+          {
+            title: '隐性机能取代外显战术风',
+            shift: '消费者不再以厚重外观证明专业，而以全天无负担承托衡量品质。',
+            trigger: '工作日通勤与周末近郊短途出行场景高度重叠。',
+            observable_signal: '社媒评测开始同时考核「办公不违和」与「负重不勒肩」。',
+            invalidation: '若极端天候防护成为主要购买触发，外显硬壳符号仍将占主导。',
+            confidence: '中',
+          },
+          {
+            title: '可拆卸轻量防撞模块成为折中解',
+            shift: '软包与硬壳不再非此即彼，而以按需加载的局部护甲化解矛盾。',
+            trigger: '轻量化产品因压坏贵重物品引发集中差评。',
+            observable_signal: '主流轻装备推出独立可拆硬质内胆并成为高频讨论点。',
+            invalidation: '若消费者仍习惯按场景购买两只独立背包，则模块化假设失效。',
+            confidence: '低',
+          },
+        ],
+      },
+      assertHtml: (html) => {
+        assert.match(html, /data-diagram="levi-strauss-topology"/);
+        assert.match(html, /data-has-semiotic-square="true"/);
+        assert.match(html, /data-has-rde="true"/);
+        assert.match(html, /data-claim-nature="empirical"/);
+        assert.match(html, /data-claim-nature="generative_hypothesis"/);
+      },
+    },
+    {
+      id: 'v31-jtbd',
+      slug: 'jobs-value-chain',
+      name: '消费任务与价值链（含切换四力与双段链）',
+      methodVisual: {
+        headline: '轻装通勤与近郊承托切换四力与双段/三段价值链',
+        context_trigger: '工作日通勤直接衔接周末近郊轻徒步',
+        context_evidence: '多位受访者希望不频繁换包即可兼顾两种节奏。',
+        core_job: '在减轻肩背负担的同时保护随身核心物品',
+        job_outcome: '全天轻松不勒肩且关键场景物品稳妥',
+        acv_chains: [
+          {
+            attribute: '高弹透气减压肩带',
+            consequence: '全天通勤与近郊步行不勒肩',
+            value: '随时轻装出发的身体自由感',
+            chain_type: 'explicit',
+            evidence_ids: ['ev-01', 'ev-02'],
+          },
+          {
+            attribute: '局部防撞硬壳内胆缺失',
+            consequence: '携带易损物品时缺乏抗挤压安全感',
+            value: null,
+            chain_type: 'explicit',
+            evidence_ids: ['ev-04'],
+          },
+        ],
+        four_forces: {
+          push: { summary: '旧包肩带勒肩或硬壳过重造成持续负重痛点。', strength: 'strong', evidence_ids: ['ev-02'] },
+          pull: { summary: '轻便且带隐性承托的新一代日常包具提供跨场景吸引力。', strength: 'moderate', evidence_ids: ['ev-01'] },
+          anxiety: { summary: '担心极致减重后丧失硬壳抗挤压保护能力。', strength: 'moderate', evidence_ids: ['ev-04'] },
+          habit: { summary: '沿用通勤帆布包加周末专业包的分场景既有习惯。', strength: 'weak', evidence_ids: ['ev-03'] },
+          switching_verdict: '当新方案补齐可拆防撞内胆消除防护焦虑后，推动力将显著越过切换临界线。',
+        },
+      },
+      assertHtml: (html) => {
+        assert.match(html, /data-subdiagram="jobs-four-forces"/);
+        assert.match(html, /个人价值待验证/);
+      },
+    },
+    {
+      id: 'v31-fournier',
+      slug: 'brand-relationship',
+      name: '品牌关系（含 Fournier 十五形态卡带）',
+      methodVisual: {
+        headline: '日常权宜依赖与传播疏离并存的关系形态剖面',
+        diagnostic_level: 'relationship_signal',
+        events: [
+          { stage: '日常采用', event: '因轻便顺手进入高频通勤场景', actor_signal: '实用触发', evidence_ids: ['ev-01'] },
+          { stage: '场景受挫', event: '近郊负重暴露肩背勒痛与重量两难', actor_signal: '体验摩擦', evidence_ids: ['ev-02'] },
+          { stage: '话语疏离', event: '极限装备式宣传与日常定位脱节', actor_signal: '认知错位', evidence_ids: ['ev-03'] },
+        ],
+        relationship_types: [
+          {
+            form: 'Compartmentalized Friendships（场景化之交）',
+            cluster: '场景/功能与默认型',
+            trajectory: 'stable',
+            signal: '严格限定在工作日轻通勤边界内顺手使用，不延伸至重装户外。',
+            evidence_ids: ['ev-01'],
+          },
+          {
+            form: 'Marriages of Convenience（权宜婚姻）',
+            cluster: '场景/功能与默认型',
+            trajectory: 'fragile',
+            signal: '虽对负重与硬核宣传不满，但暂未找到兼顾轻与稳的替代品。',
+            evidence_ids: ['ev-02', 'ev-03'],
+          },
+        ],
+        dimensions: [
+          { name: '爱与激情', status: 'insufficient', summary: '以功能权衡为主，缺高情感依恋证据。', evidence_ids: ['ev-01'] },
+          { name: '行为相互依赖', status: 'supported', summary: '通勤场景高频稳定使用。', evidence_ids: ['ev-01', 'ev-02'] },
+          { name: '品牌伙伴品质', status: 'mixed', summary: '日常轻便可靠但跨场景承托与宣传存在落差。', counter: '硬壳防护底线仍受部分用户认可。', evidence_ids: ['ev-03', 'ev-04'] },
+        ],
+        maintenance_and_fracture: {
+          maintenance: '工作日通勤中的轻量无感陪伴。',
+          fracture: '极限参数话术与跨场景承托失衡导致的疏离。',
+        },
+      },
+      assertHtml: (html) => {
+        assert.match(html, /data-diagram="brand-relationship-forms"/);
+      },
+    },
+    {
+      id: 'v31-needscope-unbind',
+      slug: 'needscope',
+      name: 'NeedScope（无 Brief 目标位实证松绑）',
+      methodVisual: {
+        headline: '无外部 Brief 时忠实呈现品牌意图与消费感知偏移',
+        markers: [
+          { label: '官方极限意图', role: 'brand_intent', angle_deg: 118, radius: 0.76, uncertainty_radius: 0.11, space: 'Red', note: '主打硬核极限挑战' },
+          { label: '消费者日常体验', role: 'consumer_experience', angle_deg: 252, radius: 0.58, uncertainty_radius: 0.14, space: 'Brown', note: '看重轻便稳妥与实用保护' },
+          { label: '轻日常竞品', role: 'competitor', angle_deg: 318, radius: 0.64, uncertainty_radius: 0.13, space: 'Orange', note: '亲和无门槛通勤表达' },
+        ],
+        gap: {
+          current_position: '官方意图偏 Red 硬核动感区，消费者体验落在 Brown 实用安稳区',
+          desired_position: null,
+          explanation: '无外部 Brief 指定迁移目标，仅忠实呈现当前意图与体验的象限错位。',
+        },
+      },
+      assertHtml: (html) => {
+        assert.match(html, /data-has-desired="false"/);
+        assert.doesNotMatch(html, /marker-end="url\(#ns-arr/);
+      },
+    },
+    {
+      id: 'v31-gioia-cep',
+      slug: 'inductive-thematic',
+      name: '通用归纳主题（Gioia 三阶阶梯 + CEP 7W 图谱）',
+      methodVisual: {
+        headline: '三大主题沿 Gioia 阶梯收敛至场景适配与安全底线',
+        diagnostic_level: 'full_thematic',
+        codebook_summary: '由一阶受访者原话归纳二阶主题并收敛至两大聚合维度。',
+        frequency_metric_ids: ['m-core', 'm-comm', 'm-protect'],
+        themes: [
+          {
+            theme_id: 'T1',
+            name: '轻便与承托的结构权衡',
+            definition: '使用者在减重与肩背稳定之间遭遇直接拉扯。',
+            first_order_terms: ['轻便稳定比花哨功能更重要', '背负稳了又太重'],
+            aggregate_dimension: '跨场景体感平衡',
+            count: 2,
+            denominator: 4,
+            percentage: 50,
+            metric_id: 'm-core',
+            tension: '通勤要轻、近郊要稳，但现有设计常顾此失彼。',
+            segment_contrast: '日常通勤偏轻量，周末近郊偏承托。',
+            counter_note: '硬壳防护偏好者接受适度增重换取保护。',
+            evidence_ids: ['ev-01', 'ev-02'],
+          },
+          {
+            theme_id: 'T2',
+            name: '极限传播与日常脱节',
+            definition: '官方话语停留在极限探险，脱离高频使用语境。',
+            first_order_terms: ['官方宣传写得像专业极限装备，实际日常场景里根本用不到'],
+            aggregate_dimension: '场景话语适配度',
+            count: 1,
+            denominator: 4,
+            percentage: 25,
+            metric_id: 'm-comm',
+            tension: '高门槛专业形象制造距离感而非安全感。',
+            counter_note: '需补充官方账号完整内容验证该感知占比。',
+            evidence_ids: ['ev-03'],
+          },
+          {
+            theme_id: 'T3',
+            name: '硬壳防护的底线诉求',
+            definition: '特定场景下用户拒绝以牺牲抗压保护换取轻薄。',
+            first_order_terms: ['偶尔需要硬壳保护，不能一味做薄做软'],
+            aggregate_dimension: '关键场景安全底线',
+            count: 1,
+            denominator: 4,
+            percentage: 25,
+            metric_id: 'm-protect',
+            tension: '盲目做薄会触碰安全感底线。',
+            counter_note: '该诉求仅针对易损物品携带情境。',
+            evidence_ids: ['ev-04'],
+          },
+        ],
+      },
+      cepMap: {
+        headline: '日常轻装与近郊出行 7W 品类入口图谱',
+        caveat: '定性候选触发场景，非定量心智显著性（Mental Availability / Salience）得分。',
+        entries: [
+          { w_dimension: 'Why', trigger_moment: '装下保温杯与耳机且长时间背行不勒肩', co_occurring_brands: ['轻日常帆布包'], opportunity_note: '轻稳兼顾为核心触发动机。', evidence_ids: ['ev-01', 'ev-02'] },
+          { w_dimension: 'When', trigger_moment: '工作日早晚通勤与周六半日近郊出行', evidence_ids: ['ev-01', 'ev-02'] },
+          { w_dimension: 'Where', trigger_moment: '城市地铁通勤与近郊步道', evidence_ids: ['ev-01', 'ev-02'] },
+          { w_dimension: 'While', trigger_moment: '短途徒步同时需要保护随身易损物品', evidence_ids: ['ev-02', 'ev-04'] },
+          { w_dimension: 'With Whom', trigger_moment: '独行通勤或周末结伴轻徒步', evidence_ids: ['ev-01', 'ev-02'] },
+          { w_dimension: 'With What', trigger_moment: '搭配保温杯、耳机与防撞收纳内胆', evidence_ids: ['ev-01', 'ev-04'] },
+          { w_dimension: 'hoW feeling', trigger_moment: '面对极限装备宣传产生距离感，渴望轻松自在出门', co_occurring_brands: ['传统硬壳户外品牌'], evidence_ids: ['ev-03'] },
+        ],
+      },
+      assertHtml: (html) => {
+        assert.match(html, /class="gioia-ladder"/);
+        assert.match(html, /id="auxiliary-cep"/);
+        assert.match(html, /href="#auxiliary-cep"/);
+        assert.match(html, /data-diagram="cep-7w-map"/);
+      },
+    },
+  ];
+
+  const targets = [];
+  for (const tc of v31Cases) {
+    const runDir = makeBaseRun(tmp, tc.slug, {
+      dirName: tc.id,
+      methodVisual: tc.methodVisual,
+      methodName: tc.name,
+    });
+    if (tc.addGenerativeClaim) {
+      const claimsPath = path.join(runDir, 'claim-ledger.json');
+      const claimsDoc = JSON.parse(fs.readFileSync(claimsPath, 'utf8'));
+      claimsDoc.claims[0].claim_nature = 'empirical';
+      claimsDoc.claims.push({
+        claim_id: 'claim-02',
+        title: '隐性承托有望打开通勤与近郊交界的符号空白位',
+        claim: '将专业防护内化为无感轻量结构，有望缓解极限宣传与日常负重之间的品类张力。',
+        reasoning: '结合符号学四极（~S2 → S1）与 RDE 新兴代码推演，用户排斥的是为低频极限场景每天背负冗余重量。',
+        support_ids: ['ev-02', 'ev-03'],
+        counter_ids: ['ev-04'],
+        confidence: '低',
+        confidence_reason: '属于基于结构张力倒逼生成的策略方向假说，需跨季节验证。',
+        boundary: '仅作为产品叙事与原型验证的策略假说，不代表已被证实的市场共识。',
+        status: 'approved',
+        claim_nature: 'generative_hypothesis',
+      });
+      fs.writeFileSync(claimsPath, JSON.stringify(claimsDoc, null, 2));
+
+      const specPath = path.join(runDir, 'report-spec.json');
+      const specDoc = JSON.parse(fs.readFileSync(specPath, 'utf8'));
+      specDoc.claim_refs = ['claim-01', 'claim-02'];
+      fs.writeFileSync(specPath, JSON.stringify(specDoc, null, 2));
+    }
+    if (tc.cepMap) {
+      const specPath = path.join(runDir, 'report-spec.json');
+      const spec = JSON.parse(fs.readFileSync(specPath, 'utf8'));
+      spec.meta.auxiliary_lenses = ['CEP 7W 品类入口图谱'];
+      spec.cep_map = tc.cepMap;
+      fs.writeFileSync(specPath, JSON.stringify(spec, null, 2));
+    }
+
+    const renderRes = runCli(['render', runDir]);
+    assert.equal(renderRes.status, 0, `[${tc.id}] render failed:\n${renderRes.stderr}`);
+    const htmlPath = path.join(runDir, 'report.html');
+    const html = fs.readFileSync(htmlPath, 'utf8');
+    assert.doesNotMatch(html, /border-left\s*:|status-pill|\brx="(?:[89]|1[0-4])"/i, `[${tc.id}] violated Swiss invariants`);
+    tc.assertHtml(html);
+
+    const checkRes = runCli(['check', runDir, '--no-register-handoff']);
+    assert.equal(checkRes.status, 0, `[${tc.id}] check failed:\n${checkRes.stdout}\n${checkRes.stderr}`);
+
+    targets.push({
+      id: tc.id,
+      htmlPath,
+      outputDir: path.join(runDir, 'visual-smoke'),
+      prefix: tc.id,
+      skipPdf: true,
+      captureScreenshots: false,
+    });
+  }
+
+  const results = await runVisualSmokeBatch(targets, { skipPdf: true, captureScreenshots: false });
+  assert.equal(results.length, v31Cases.length);
+  for (const res of results) {
+    assert.equal(res.status, 'PASS', `[${res.id}] visual-smoke failed:\n${res.failures.join('\n')}`);
+    assert.equal(res.audit.horizontal_overflow, false, `[${res.id}] desktop overflow`);
+    assert.equal(res.audit.mobile_horizontal_overflow, false, `[${res.id}] mobile overflow`);
+    assert.equal(res.audit.border_left_violations.length, 0, `[${res.id}] border-left violations`);
+    assert.equal(res.audit.console_errors.length, 0, `[${res.id}] console errors`);
+    assert.deepEqual(res.audit.duplicate_svg_ids, [], `[${res.id}] duplicate SVG IDs`);
+    for (const d of res.audit.svg_diagrams) {
+      assert.deepEqual(d.clipped_texts, [], `[${res.id}] diagram ${d.diagram} clipped_texts`);
+      assert.deepEqual(d.overlapping_texts, [], `[${res.id}] diagram ${d.diagram} overlapping_texts`);
+    }
+  }
+});
+
+test('Slice 8 (#04): Quali wrapSvgLines & structural diagrams apply semantic CJK balanced line-breaking & Kinsoku Shori', () => {
+  // At 98..104px (fontSize=13), old greedy char wrapper split "处理罗永浩危机的三个步骤" into ["处理罗永浩危", "机的三个步骤"] or ["处理罗永浩危机", "的三个步骤"]
+  const lines = wrapSvgLines('处理罗永浩危机的三个步骤', 102, 13, 3);
+  assert.equal(lines.length, 2, `expected balanced 2-line wrap rather than 3-line choppy split, got ${JSON.stringify(lines)}`);
+  assert.equal(lines.join(''), '处理罗永浩危机的三个步骤');
+  assert.ok(lines.some((l) => l.includes('危机')), `wrapSvgLines must not split "危机": ${JSON.stringify(lines)}`);
+  assert.equal(/^[的了与及，。、；：！？）》」』】]/.test(lines[1]), false, `line 2 must not start with particle or Kinsoku close punct: ${JSON.stringify(lines)}`);
+
+  // Kinsoku opening bracket protection + atomic English/number protection inside SVG bar chart labels
+  const barSvg = renderHorizontalBarChartSvg({
+    metrics: [
+      {
+        kind: 'ratio',
+        label: '处理罗永浩危机的三个步骤（2026Q1）',
+        numerator: 18,
+        denominator: 24,
+        report_tokens: ['75%', '18/24'],
+      },
+      {
+        kind: 'ratio',
+        label: '高声量低转化渠道的预算重分配策略',
+        numerator: 6,
+        denominator: 24,
+        report_tokens: ['25%', '6/24'],
+      },
+    ],
+  });
+  assert.equal(barSvg.includes('>处理罗永浩危<'), false, 'bar chart SVG label must not chop "危机"');
+  assert.equal(/<tspan[^>]*>[，。、；：）》】」”的了]/.test(barSvg), false, 'bar chart SVG tspan must never start with Kinsoku forbidden char or orphan particle');
+});
+

@@ -4,44 +4,30 @@
 ADR-0019 Sibling Sync Pair [excel-reader]:
   - 01-data-analysis/planners-quali-box/scripts/lib/read_excel.py
   - 01-data-analysis/planners-quanti-box/scripts/lib/read_excel.py
+Shared kernel: _shared/primitives/excel_core.py -> scripts/lib/excel_core.py
 Cross-repo parity test: _maintenance/test_shared_primitives_parity.mjs
 两仓显式 `--header-row` 统一采用面向人类的 1-based 行号（>= 1，首行为 1）。
-
-Reads .xlsx/.xlsm via optional `openpyxl(read_only=True, data_only=True)` (or
-legacy .xls via optional `xlrd(on_demand=True)`), streaming only the requested
-target sheet(s) and preserving embedded newlines in cells so logical records
-stay distinct from physical lines.
 """
 from __future__ import annotations
 
 import argparse
-import datetime as dt
 import json
-import math
 import sys
 from pathlib import Path
 
+_HERE = str(Path(__file__).resolve().parent)
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
 
-def serialize_cell(value):
-    if value is None:
-        return ""
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, dt.datetime):
-        if value.hour == 0 and value.minute == 0 and value.second == 0 and value.microsecond == 0:
-            return value.strftime("%Y-%m-%d")
-        return value.strftime("%Y-%m-%dT%H:%M:%S")
-    if isinstance(value, dt.date):
-        return value.strftime("%Y-%m-%d")
-    if isinstance(value, dt.time):
-        return value.isoformat()
-    if isinstance(value, float):
-        if math.isnan(value) or math.isinf(value):
-            return ""
-        if value.is_integer():
-            return int(value)
-        return value
-    return value
+from excel_core import (  # noqa: E402
+    SUPPORTED_XLS_EXTS,
+    SUPPORTED_XLSX_EXTS,
+    iter_xlrd_rows,
+    open_openpyxl_workbook,
+    open_xlrd_workbook,
+    parse_1based_header_row,
+    serialize_cell,
+)
 
 
 def normalize_headers(raw_headers):
@@ -62,15 +48,7 @@ def read_xlsx(
     *,
     meta_only: bool = False,
 ) -> dict:
-    try:
-        import openpyxl  # type: ignore
-    except ImportError:
-        sys.stderr.write(
-            "缺少可选依赖 openpyxl，无法读取 .xlsx 文件；请运行：python3 -m pip install openpyxl\n"
-        )
-        sys.exit(1)
-
-    wb = openpyxl.load_workbook(filename=str(path), read_only=True, data_only=True)
+    wb = open_openpyxl_workbook(path)
     try:
         available = list(wb.sheetnames)
         if selected_sheets:
@@ -143,15 +121,7 @@ def read_xls(
     *,
     meta_only: bool = False,
 ) -> dict:
-    try:
-        import xlrd  # type: ignore
-    except ImportError:
-        sys.stderr.write(
-            "缺少可选依赖 xlrd，无法读取旧版 .xls 文件；请运行：python3 -m pip install xlrd（或另存为 .xlsx / .csv）\n"
-        )
-        sys.exit(1)
-
-    wb = xlrd.open_workbook(filename=str(path), on_demand=True)
+    wb = open_xlrd_workbook(path)
     try:
         available = wb.sheet_names()
         if selected_sheets:
@@ -179,17 +149,14 @@ def read_xls(
                 headers = normalize_headers(sh.row_values(header_row - 1))
                 rows_out = []
                 if not meta_only:
-                    for r in range(header_row, sh.nrows):
-                        raw_vals = []
-                        for c in range(sh.ncols):
-                            cell = sh.cell(r, c)
-                            if cell.ctype == xlrd.XL_CELL_DATE:
-                                raw_vals.append(serialize_cell(xlrd.xldate_as_datetime(cell.value, wb.datemode)))
-                            else:
-                                raw_vals.append(serialize_cell(cell.value))
+                    for offset, raw_row in enumerate(
+                        iter_xlrd_rows(sh, wb.datemode, start_row=header_row + 1)
+                    ):
+                        r_logical = header_row + 1 + offset
+                        raw_vals = [serialize_cell(v) for v in raw_row]
                         if not any(v != "" and v is not None for v in raw_vals):
                             continue
-                        rec = {"__sheet": name, "__logical_row": r + 1}
+                        rec = {"__sheet": name, "__logical_row": r_logical}
                         for col_idx, header in enumerate(headers):
                             rec[header] = raw_vals[col_idx] if col_idx < len(raw_vals) else ""
                         rows_out.append(rec)
@@ -231,8 +198,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--header-row",
-        type=int,
-        default=1,
+        default="1",
         help="1-based header row index (>= 1, top row is 1; default: 1)",
     )
     parser.add_argument(
@@ -242,8 +208,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    if args.header_row < 1:
-        sys.stderr.write("--header-row 必须是 >= 1 的 1 基整数（首行为 1）\n")
+    try:
+        header_row = int(parse_1based_header_row(args.header_row, allow_auto=False))
+    except ValueError as exc:
+        sys.stderr.write(f"{exc}\n")
         return 2
 
     file_path = Path(args.path)
@@ -268,10 +236,10 @@ def main(argv: list[str] | None = None) -> int:
             return 2
 
     suffix = file_path.suffix.lower()
-    if suffix in {".xlsx", ".xlsm", ".xltx", ".xltm"}:
-        result = read_xlsx(file_path, selected, args.header_row, meta_only=args.meta_only)
-    elif suffix == ".xls":
-        result = read_xls(file_path, selected, args.header_row, meta_only=args.meta_only)
+    if suffix in SUPPORTED_XLSX_EXTS:
+        result = read_xlsx(file_path, selected, header_row, meta_only=args.meta_only)
+    elif suffix in SUPPORTED_XLS_EXTS:
+        result = read_xls(file_path, selected, header_row, meta_only=args.meta_only)
     else:
         sys.stderr.write(f"不支持的 Excel 扩展名：{suffix}（仅支持 .xlsx/.xlsm/.xls）\n")
         return 2

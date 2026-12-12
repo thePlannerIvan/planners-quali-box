@@ -276,6 +276,7 @@ function buildRegisteredNumberPool({
 
   // Track evidence IDs backed ONLY by rejected claims (must NOT whitelist numbers).
   const activeEvidenceIds = collectVisualEvidenceIds(reportSpec?.method_visual);
+  collectVisualEvidenceIds(reportSpec?.cep_map, activeEvidenceIds);
   const rejectedEvidenceIds = new Set();
   for (const c of claims ?? []) {
     const ids = [...(c?.support_ids ?? []), ...(c?.counter_ids ?? [])];
@@ -915,6 +916,19 @@ export async function runCheckCommand(argv) {
       for (const eid of [...(claim.support_ids ?? []), ...(claim.counter_ids ?? [])]) {
         const ev = evidenceById.get(eid);
         if (ev?.handle) citedHandles.add(ev.handle);
+      }
+    }
+
+    if (reportSpec?.cep_map && Array.isArray(reportSpec.cep_map.entries)) {
+      for (const [idx, entry] of reportSpec.cep_map.entries.entries()) {
+        for (const eid of entry?.evidence_ids ?? []) {
+          const ev = evidenceById.get(eid);
+          if (!ev) {
+            addErr('unknown_cep_evidence_id', `report-spec.cep_map.entries[${idx}] 引用未知 evidence_id：${eid}`);
+          } else if (ev.handle) {
+            citedHandles.add(ev.handle);
+          }
+        }
       }
     }
 

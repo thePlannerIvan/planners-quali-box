@@ -52,22 +52,23 @@ description: 定性分析工具箱，面向社媒评论、访谈、开放题与�
 ### 核心证据与出版表达准则
 
 - **逻辑记录、血统与底表不变量**：以原生格式逻辑记录为唯一计数单位，分离 `actor_identity`、`identity_status` 与 `evidence_role`；正式结论仅基于 `source` / `verified_derived`，底表原始列只增不毁且编码展开 100% 还原全部 `record_id`。
-- **观察性短题与`渐进折叠（Progressive Disclosure）`**：按 [assets/report-style-guide.md](assets/report-style-guide.md) 保持空间层级、短结论链、3 秒入口与图文不复读，锁定观察性动词（`呈现 / 集中于 / 伴随 / 指向`）并隔离因果说服动词；正文仅用干净短代号（`[E01]`），HTML 主栏内联 1–2 条精选原音，其余佐证、反证检索、完整台账表与定位符默认折叠，Markdown 保持 100% 全展开。
-- **`方法专用结构图`与产物洁净**：8+1 套主方法各编专属瑞士纸白无框 SVG 结构图（单点低饱和深朱红 `#AE3A28` 焦点色），全部运行产物写入当次任务输出目录。
+- **两档认识论分层**：8+1 主方法区分为`实证诊断型透镜（Diagnostic Lenses）`（忠实还原语料语境，缺证即`按证据强度限定结论`）与`策略激发型透镜（Generative Lenses）`（保留结构张力倒逼锋芒，通过 `claim_nature` 在 MD/HTML 以克制标签显式区分`语料实证`与`激发性假说`）。
+- **观察性短题与`渐进折叠（Progressive Disclosure）`**：按 [assets/report-style-guide.md](assets/report-style-guide.md) 保持空间层级、短结论链、3 秒入口与图文不复读，锁定观察性动词（`呈现 / 集中于 / 伴随 / 指向`）并隔离因果说服动词；正文仅用干净短代号（`[E01]`），HTML 主栏内联 1–2 条精选原音，其余佐证、反证检索、完整汇总表与定位符默认折叠，Markdown 保持 100% 全展开。
+- **`方法专用结构图`与产物洁净**：8+1 套主方法与可叠加 `cep_map`（`品类入口图谱（CEP 7W Map）`）各编专属瑞士纸白无框 SVG 结构图（单点低饱和深朱红 `#AE3A28` 焦点色），全部运行产物写入当次任务输出目录。
 
 ## 按需调用（8+1 主方法与参考）
 
-| 场景 / 推荐主方法 | 最低证据条件与`按证据强度限定结论` | 参考文档 |
+| 场景 / 推荐主方法 | 档位、最低证据条件与`按证据强度限定结论` | 参考文档 |
 |---|---|---|
-| **通用归纳主题分析**（开放题、NPS、客服/差评、无预设访谈默认路线） | 逻辑文本记录与背景字段；缺语境深度时限定为表层话题归类 | [references/14-inductive-thematic.md](references/14-inductive-thematic.md) |
-| **Ogilvy 消费者洞察**（深层动机、人性真相与文化张力） | 具语境的消费者表达；缺品牌内部承诺时止步 L2/L3 | [references/01-ogilvy.md](references/01-ogilvy.md) |
-| **NeedScope 情感定位**（品牌二维六区情感空间与迁移差距） | 品牌对象相关的情感体验表达；社媒诊断标示不确定环且区别于常模 | [references/02-needscope.md](references/02-needscope.md) · [07](references/07-needscope-sources.md) |
-| **GWTB 沟通策略**（单品牌四格板或 2–8 品牌并排对照矩阵） | 可核验官方传播与受众证据；缺正文或官方身份时限定为推断/标题层 | [references/03-gwtb.md](references/03-gwtb.md) |
-| **TBWA 品类颠覆**（品类惯例、疲劳信号与颠覆 Fine Line） | 跨材料复现的品类惯例与疲劳；证据不足时止于摩擦诊断 | [references/04-tbwa.md](references/04-tbwa.md) |
-| **Lévi-Strauss 文化结构**（二元对立、中介转换与趋势假设） | 跨来源复现的两极与中介移动；不足时止于候选对立结构 | [references/05-levistrauss.md](references/05-levistrauss.md) |
-| **消费任务与价值链**（JTBD 情境—任务—结果与 A–C–V 链） | 场景、行动、结果与原因；视觉区分显式链与聚合假设，区别于 Laddering | [references/08-jobs-value-chain.md](references/08-jobs-value-chain.md) |
-| **品牌关系**（关系演变时间轴与非评分 BRQ 六构面剖面） | 第一人称经历或纵向事件；逐构面定性且无综合总分，缺历史限定为信号 | [references/09-brand-relationship.md](references/09-brand-relationship.md) |
-| **品牌社群**（成员互链结构与三标志验证） | 成员—成员回复链与互动语境；平铺好评限定为早期信号或共同偏好 | [references/10-brand-community.md](references/10-brand-community.md) |
+| **通用归纳主题分析**（开放题、NPS、客服/差评、Gioia 三阶归纳默认路线） | **实证诊断型** · 逻辑文本记录与背景字段；缺语境深度时限定为表层话题归类 | [references/14-inductive-thematic.md](references/14-inductive-thematic.md) |
+| **消费任务与价值链**（JTBD 情境—任务—结果、切换四力与 `A→C[→V]` 链） | **实证诊断型** · 场景、行动、结果与原因；缺高阶价值时诚实止步 `A→C`，区别于 Laddering | [references/08-jobs-value-chain.md](references/08-jobs-value-chain.md) |
+| **品牌关系**（关系演变时间轴、Fournier 十五形态与非评分 BRQ 六构面） | **实证诊断型** · 第一人称经历或纵向事件；逐构面定性且无综合总分，缺历史限定为信号 | [references/09-brand-relationship.md](references/09-brand-relationship.md) |
+| **品牌社群**（成员互链结构与三标志验证） | **实证诊断型** · 成员—成员回复链与互动语境；平铺好评限定为早期信号或共同偏好 | [references/10-brand-community.md](references/10-brand-community.md) |
+| **NeedScope 情感定位**（品牌二维六区情感空间与意图—感知差距） | **实证诊断型** · 品牌情感体验表达；无外部 Brief 时免填目标位，标示不确定环且区别于常模 | [references/02-needscope.md](references/02-needscope.md) · [07](references/07-needscope-sources.md) |
+| **Ogilvy 消费者洞察**（深层动机、人性真相与文化张力） | **策略激发型** · 具语境消费者表达；保留 L3/L4 张力倒逼，缺品牌承诺时止步 L2/L3 | [references/01-ogilvy.md](references/01-ogilvy.md) |
+| **TBWA 品类颠覆**（跨品牌真品类惯例、疲劳信号与颠覆 Fine Line） | **策略激发型** · 跨品牌/跨来源复现的惯例与疲劳；单品牌执行短板限定为运营修复诊断 | [references/04-tbwa.md](references/04-tbwa.md) |
+| **GWTB 沟通策略**（单品牌四格板或 2–8 品牌并排对照矩阵） | **策略激发型** · 可核验官方传播与受众证据；缺正文或官方身份时限定为推断/标题层 | [references/03-gwtb.md](references/03-gwtb.md) |
+| **文化符号与趋势推演**（`levi-strauss` · 二元转换、RDE 演进与 Greimas 四极） | **策略激发型** · 跨来源复现的两极对立与演进代码；不足时止于候选对立结构 | [references/05-levistrauss.md](references/05-levistrauss.md) |
 | 完整分阶段细则与四段式`聚类审计编码` | 查阅早停边界、`<=300` vs `>300` 分流与 30–50 行复核、9 项逆向审计与批注返修 | [references/stages.md](references/stages.md) |
-| 辅助镜头、双向跨箱交接、线上伦理与权威来源 | 按需加载至多 2 个辅助镜头、`Quali ⇄ Quanti` 双向`分析底表`交接及网络研究伦理规范 | [11-auxiliary-lenses.md](references/11-auxiliary-lenses.md) · [12-netnographic-conduct.md](references/12-netnographic-conduct.md) · [13-method-sources.md](references/13-method-sources.md) |
+| CEP 7W 辅助镜头、双向跨箱交接、线上伦理与一手文献 | 按需叠加 `cep_map` 7W 图谱、`Quali ⇄ Quanti` 双向`分析底表`交接、网络伦理与学术出处 | [11-auxiliary-lenses.md](references/11-auxiliary-lenses.md) · [12-netnographic-conduct.md](references/12-netnographic-conduct.md) · [13-method-sources.md](references/13-method-sources.md) |
 | `repaired_from`、定量反向入箱、底表与视觉规范 | 详查`修复溯源`、`--from-quanti-analysis`/`--where` 与 `upstream_metric_refs` 契约、`prepack/expand` 路由及观察性短题写法 | [references/06-script-routing.md](references/06-script-routing.md) · [assets/report-style-guide.md](assets/report-style-guide.md) |

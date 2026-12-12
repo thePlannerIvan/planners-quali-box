@@ -1,10 +1,13 @@
 /**
+ * AUTO-GENERATED FROM SHARED PRIMITIVE — DO NOT EDIT DIRECTLY.
+ * Canonical source in skills library: _shared/primitives/provenance.mjs (sync via _maintenance/sync-shared-primitives.mjs)
  * ADR-0019 Sibling Sync Pair [provenance]:
  *   - 01-data-analysis/planners-quali-box/scripts/lib/provenance.mjs
  *   - 01-data-analysis/planners-quanti-box/scripts/lib/provenance.mjs
  * Cross-repo parity test: _maintenance/test_shared_primitives_parity.mjs
- *
- * source-index/3.0.0 血统式来源等级（Provenance）共享原语（自包含副本）。
+ */
+/**
+ * source-index/3.0.0 血统式来源等级（Provenance）共享原语。
  * 与 planners-fact-check/scripts/lib/source-index-core.mjs 保持严格一致：
  * - 写入仅允许三值新枚举：source | verified_derived | unverified_summary
  * - 读取兼容 source-index/2.1.0（primary|secondary|press -> source，summary -> unverified_summary）；

@@ -591,6 +591,31 @@
       padding-top:10px;
       border-top:1px solid var(--grid-hairline);
     }
+    .finding-tags{
+      display:flex;
+      flex-wrap:wrap;
+      align-items:center;
+      gap:6px;
+    }
+    .nature-tag{
+      display:inline-flex;
+      align-items:center;
+      padding:2px 8px;
+      border:1px solid var(--rule-subtle);
+      background:var(--surface-subtle);
+      font:700 11.5px/1.3 var(--font-sans);
+      color:var(--ink-secondary);
+    }
+    .nature-tag--empirical{
+      border-color:var(--rule-subtle);
+      background:var(--surface-subtle);
+      color:var(--ink-secondary);
+    }
+    .nature-tag--generative{
+      border:1px dashed var(--accent);
+      background:var(--accent-soft);
+      color:var(--accent);
+    }
     .confidence{
       margin:0;
       padding:2px 8px;
@@ -604,6 +629,133 @@
       margin:0;
       font-size:12.5px;
       color:var(--ink-muted);
+    }
+
+    /* Gioia 3-Tier Inductive Ladder (0px Swiss Editorial Strip, zero border-left) */
+    .gioia-ladder{
+      display:grid;
+      gap:8px;
+      margin:10px 0 12px;
+      padding:11px 14px;
+      border-top:1px solid var(--rule-subtle);
+      border-bottom:1px solid var(--rule-subtle);
+      background:var(--surface-subtle);
+      break-inside:avoid;
+    }
+    .gioia-tier{
+      display:flex;
+      flex-wrap:wrap;
+      align-items:baseline;
+      gap:8px;
+      padding-top:6px;
+      border-top:1px solid var(--grid-hairline);
+    }
+    .gioia-tier:first-child{padding-top:0;border-top:0}
+    .gioia-tag{
+      flex:0 0 auto;
+      font:700 11px/1.3 var(--font-sans);
+      letter-spacing:.03em;
+      color:var(--ink-muted);
+      min-width:136px;
+    }
+    .gioia-terms{
+      display:flex;
+      flex-wrap:wrap;
+      gap:6px;
+      flex:1 1 240px;
+    }
+    .gioia-term{
+      display:inline-block;
+      padding:2px 8px;
+      border:1px solid var(--rule-subtle);
+      background:var(--surface);
+      font-size:12.5px;
+      line-height:1.4;
+      color:var(--ink-secondary);
+    }
+    .gioia-val{
+      font-size:13px;
+      font-weight:700;
+      color:var(--ink);
+    }
+    .gioia-val--accent{
+      color:var(--accent);
+      font-weight:800;
+    }
+
+    /* CEP 7W Auxiliary Lens Matrix Grid (0px Swiss Editorial, zero border-left) */
+    .cep-grid{
+      display:grid;
+      grid-template-columns:repeat(2,minmax(0,1fr));
+      gap:16px;
+      margin-top:14px;
+    }
+    @media(min-width:861px){
+      .cep-grid > .cep-card:last-child:nth-child(odd){grid-column:1 / -1}
+    }
+    .cep-card{
+      min-width:0;
+      padding:15px 17px;
+      border-top:1.5px solid var(--axis-strong);
+      border-bottom:1px solid var(--rule-subtle);
+      background:var(--surface);
+      break-inside:avoid;
+    }
+    .cep-card-head{
+      display:flex;
+      flex-wrap:wrap;
+      align-items:center;
+      justify-content:space-between;
+      gap:8px;
+      padding-bottom:8px;
+      margin-bottom:10px;
+      border-bottom:1px solid var(--grid-hairline);
+    }
+    .cep-w-code{
+      font:700 12px/1.2 var(--font-mono);
+      letter-spacing:.05em;
+      color:var(--accent);
+    }
+    .cep-w-label{
+      font-size:12px;
+      font-weight:700;
+      color:var(--ink-muted);
+    }
+    .cep-entry{
+      padding:9px 0;
+      border-top:1px solid var(--grid-hairline);
+    }
+    .cep-entry:first-of-type{padding-top:0;border-top:0}
+    .cep-trigger{
+      margin:0 0 5px;
+      font-size:14px;
+      font-weight:700;
+      color:var(--ink);
+      line-height:1.45;
+    }
+    .cep-note{
+      margin:4px 0 0;
+      font-size:13px;
+      color:var(--ink-secondary);
+      line-height:1.52;
+    }
+    .cep-brands{
+      display:flex;
+      flex-wrap:wrap;
+      align-items:center;
+      gap:5px;
+      margin-top:6px;
+      font-size:12px;
+      color:var(--ink-muted);
+    }
+    .cep-caveat{
+      margin-top:14px;
+      padding:10px 14px;
+      border:1px dashed var(--bar-neutral);
+      background:var(--surface-subtle);
+      font-size:12.5px;
+      line-height:1.55;
+      color:var(--ink-secondary);
     }
 
     /* Native Progressive Disclosure (<details>) */
@@ -753,7 +905,7 @@
     /* Narrow / Mobile Refinements */
     @media(max-width:720px){
       .decision-brief{padding:16px}
-      .decision-grid,.data-grid,.method-grid-2,.method-grid-3,.gwtb-quad{grid-template-columns:1fr}
+      .decision-grid,.data-grid,.method-grid-2,.method-grid-3,.gwtb-quad,.cep-grid{grid-template-columns:1fr}
       .finding{padding:15px}
       .diagram-frame{padding:13px}
       .section{margin:28px 0}
@@ -769,7 +921,7 @@
         padding:0!important;
       }
       .report-head{margin-top:0;padding-top:6px}
-      .decision-brief,.finding,.data-card,.diagram-frame,.gwtb-quad,tr{break-inside:avoid}
+      .decision-brief,.finding,.data-card,.diagram-frame,.gwtb-quad,.gioia-ladder,.cep-card,tr{break-inside:avoid}
       .section{break-before:auto}
       .watermark-safe{
         display:flex!important;

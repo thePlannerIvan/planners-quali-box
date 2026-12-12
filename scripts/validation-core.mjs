@@ -508,6 +508,7 @@ export function validateEvidenceAndClaims(evidence, ledger, { corpusById = null,
   const identityStatuses = new Set(['verified', 'inferred', 'unknown']);
   const confidenceLevels = new Set(['高', '中', '低']);
   const validStatuses = new Set(['approved', 'hypothesis', 'downgraded', 'rejected']);
+  const validClaimNatures = new Set(['empirical', 'generative_hypothesis']);
 
   if (!Array.isArray(entries) || !entries.length) {
     errors.push({ code: 'evidence_empty', message: 'evidence-index.json 必须包含非空 entries 数组' });
@@ -579,6 +580,9 @@ export function validateEvidenceAndClaims(evidence, ledger, { corpusById = null,
     }
     if (claim?.status && !validStatuses.has(claim.status)) {
       errors.push({ code: 'invalid_claim_status', message: `${at} status 必须是 approved / hypothesis / downgraded / rejected` });
+    }
+    if (claim?.claim_nature !== undefined && !validClaimNatures.has(claim.claim_nature)) {
+      errors.push({ code: 'invalid_claim_nature', message: `${at} claim_nature 必须是 empirical 或 generative_hypothesis` });
     }
     if (claim?.claim_id) {
       if (claimIds.has(claim.claim_id)) {

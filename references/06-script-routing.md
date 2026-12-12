@@ -87,7 +87,8 @@ node "<Q>/scripts/quali.mjs" ingest \
 ## 契约与落盘的易错约定
 
 - **`evidence-index.json`**：允许同一 `record_id` 在不同节选片段或不同 `evidence_role` 下衍生多条独立 `evidence_id`；隐私脱敏时必填 `redaction_note` 并保留足够连续原文供逐字回溯。
-- **`claim-ledger.json`**：经定向检索确无反例时必填 `counter_search_note` 说明检索词与范围；天然单源语料显式设 `single_source_downgrade: true`。
+- **`claim-ledger.json`**：经定向检索确无反例时必填 `counter_search_note` 说明检索词与范围；天然单源语料显式设 `single_source_downgrade: true`；支持可选认识论性质标签 `claim_nature`（`"empirical"` 语料实证，省略时默认；`"generative_hypothesis"` 激发性假说，供策略激发型透镜标记张力/空白/趋势推演假说）。
+- **`report-spec.json` 叠加 `cep_map`**：任意主方法报告均可在顶层声明可选 `cep_map`（Romaniuk 7W `品类入口图谱（CEP 7W Map）`，含 `headline`、可选 `caveat` 与 `entries[]`），由 `render` 同步编译无框 SVG 图谱、左侧目录锚点与 Markdown 表格，并由 `check` 强校验全部 `evidence_ids` 溯源闭环。
 - **`metrics-ledger.json`**：互斥占比（`kind: "ratio"`）声明 `partition_id` 供聚合校验合计等于分母；多标签计数省略 `partition_id`；非比率统计用 `kind: "scalar"`。台账可完整保留全部已复算聚合与交叉表备份指标；`quali.mjs check` 仅对 `report-spec.json` 的 `metric_refs` 与结构图绑定指标执行正向存在校验，同时对正文全部数字维持 100% 反向未登记数字全扫。
 - **`corpus-config.json`**：`dataset_id` 作为文件级 `source_id`，字符集限定为 `[A-Za-z0-9._-]`；非 `unread`/`excluded` 数据集必填 `provenance`（`source` / `unverified_summary`；`verified_derived` 仅由 `quali check` 门禁通过后配对 `verified_analysis` 签发）。嵌套 JSON 指定 `record_path` 时优先提供自然逻辑 ID 的 `locator_fields`，确无自然 ID 时显式声明 `allow_positional_locator: true`。
 - **缺口登记与目录洁净**：`partial` / `sampled` 数据集分离 `read_scope` 与 `gap_scope`（连同原因与影响）；`unread` / `excluded` 数据集记录原因与影响并在入库时自动跳过读盘。全部运行产物写入当次任务输出目录（如 `outputs/<project>/<method>/`），保持 Skill 目录洁净。

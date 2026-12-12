@@ -22,9 +22,15 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { createRequire } from 'node:module';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { cliFail, parseStrictArgs, strFlag } from './cli-args.mjs';
+import {
+  auditSvgGeometryAndDuplicateIdsInPage,
+  loadPlaywrightChromium,
+  scanWatermarkOverlapsInPage,
+} from './visual-smoke-shared.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 export const VISUAL_SMOKE_HELP = `用法：
   node quali.mjs visual-smoke <report.html> [output-dir] [选项]
@@ -42,91 +48,22 @@ export const VISUAL_SMOKE_HELP = `用法：
 `;
 
 async function loadPlaywright() {
-  const globalPrefixEntry = path.resolve(
-    process.execPath,
-    '..',
-    '..',
-    'lib',
-    'node_modules',
-    'playwright',
-    'index.mjs',
-  );
-  const attempts = [
-    () => import('playwright'),
-    async () => {
-      const requireFromCwd = createRequire(path.join(process.cwd(), 'package.json'));
-      return import(pathToFileURL(requireFromCwd.resolve('playwright')).href);
-    },
-    async () => {
-      if (!fs.existsSync(globalPrefixEntry)) throw new Error('missing global prefix playwright');
-      return import(pathToFileURL(globalPrefixEntry).href);
-    },
-    async () => {
-      const envPath = process.env.PLAYWRIGHT_MODULE_PATH;
-      if (!envPath || !fs.existsSync(envPath)) throw new Error('missing PLAYWRIGHT_MODULE_PATH');
-      return import(pathToFileURL(envPath).href);
-    },
-  ];
-  for (const attempt of attempts) {
-    try {
-      const mod = await attempt();
-      const chromium = mod.chromium ?? mod.default?.chromium;
-      if (chromium) return chromium;
-    } catch {
-      // try next resolver
-    }
-  }
+  const chromium = await loadPlaywrightChromium({ skillRootDir: path.resolve(HERE, '../..') });
+  if (chromium) return chromium;
   throw new Error(
     'Playwright is unavailable. Install playwright in the current workspace or global Node prefix, or set PLAYWRIGHT_MODULE_PATH.',
   );
 }
 
+const QUALI_WM_CANDIDATES = 'header, header h1, header p, main section, main article, main h2, main h3, main p, main li, main table, main .diagram-frame, main summary, footer, .report-foot';
+
 async function detectWatermarkOverlaps(page, { checkBottom = true } = {}) {
-  const scanOnce = async (phase) => page.evaluate((tag) => {
-    const wm = document.querySelector('.watermark');
-    if (!wm) return [];
-    const wmCs = getComputedStyle(wm);
-    if (wmCs.display === 'none' || wmCs.visibility === 'hidden' || parseFloat(wmCs.opacity) === 0) return [];
-    const wr = wm.getBoundingClientRect();
-    if (wr.width <= 0 || wr.height <= 0) return [];
-
-    const candidates = document.querySelectorAll(
-      'header, header h1, header p, main section, main article, main h2, main h3, main p, main li, main table, main .diagram-frame, main summary, footer, .report-foot',
-    );
-    const hits = [];
-    for (const el of candidates) {
-      if (el === wm || el.contains(wm) || wm.contains(el)) continue;
-      const cs = getComputedStyle(el);
-      if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) continue;
-      const closedDetails = el.closest('details:not([open])');
-      if (closedDetails && !el.closest('summary')) continue;
-      const r = el.getBoundingClientRect();
-      if (r.width <= 0 || r.height <= 0) continue;
-      const ox = Math.min(wr.right, r.right) - Math.max(wr.left, r.left);
-      const oy = Math.min(wr.bottom, r.bottom) - Math.max(wr.top, r.top);
-      if (ox > 1 && oy > 1) {
-        hits.push({
-          phase: tag,
-          tag: el.tagName,
-          id: el.id || '',
-          className: String(el.className || ''),
-          overlap_x: Math.round(ox),
-          overlap_y: Math.round(oy),
-        });
-      }
-    }
-    return hits.slice(0, 8);
-  }, phase);
-
-  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
-  const topHits = await scanOnce('top');
-  let bottomHits = [];
-  if (checkBottom) {
-    await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
-    bottomHits = await scanOnce('bottom');
-    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
-  }
-  return [...topHits, ...bottomHits].slice(0, 10);
+  return scanWatermarkOverlapsInPage(page, {
+    watermarkSelector: '.watermark',
+    candidateSelector: QUALI_WM_CANDIDATES,
+    checkBottom,
+    hitShape: 'quali',
+  });
 }
 
 async function auditQualiReportWithBrowser(browser, {
@@ -226,86 +163,6 @@ async function auditQualiReportWithBrowser(browser, {
       const bodyText = document.body.innerText || '';
       const unresolvedMatch = bodyText.match(/\{\{[A-Z0-9_]+\}\}|\bNaN\b|\bInfinity\b|\bundefined\b|\[object Object\]/);
 
-      const isObliqueRotation = (el) => {
-        const tf = el.getAttribute('transform') || '';
-        const m = tf.match(/rotate\(\s*([-+]?\d*\.?\d+)/i);
-        if (!m) return false;
-        const deg = Math.abs(parseFloat(m[1])) % 90;
-        return deg > 1 && deg < 89;
-      };
-
-      const svgDiagrams = [...document.querySelectorAll('svg.method-svg')].map((svg) => {
-        const sr = svg.getBoundingClientRect();
-        const marks = svg.querySelectorAll('rect,circle,path,line,polygon,polyline').length;
-        const clippedTexts = [];
-        const overlappingTexts = [];
-        if (sr.width > 0 && sr.height > 0) {
-          const visibleTexts = [];
-          for (const t of svg.querySelectorAll('text')) {
-            const content = (t.textContent || '').trim();
-            if (!content) continue;
-            const cs = getComputedStyle(t);
-            if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) continue;
-            const tr = t.getBoundingClientRect();
-            if (tr.width <= 0 || tr.height <= 0) continue;
-            const shortText = content.slice(0, 32);
-            visibleTexts.push({
-              text: shortText,
-              rect: tr,
-              oblique: isObliqueRotation(t),
-            });
-            if (tr.left < sr.left - 4 || tr.right > sr.right + 4 || tr.top < sr.top - 4 || tr.bottom > sr.bottom + 4) {
-              clippedTexts.push({
-                text: shortText,
-                left_diff: Math.round(tr.left - sr.left),
-                right_diff: Math.round(tr.right - sr.right),
-                top_diff: Math.round(tr.top - sr.top),
-                bottom_diff: Math.round(tr.bottom - sr.bottom),
-              });
-            }
-          }
-          for (let aIdx = 0; aIdx < visibleTexts.length; aIdx += 1) {
-            for (let bIdx = aIdx + 1; bIdx < visibleTexts.length; bIdx += 1) {
-              const ta = visibleTexts[aIdx];
-              const tb = visibleTexts[bIdx];
-              const overlapX = Math.min(ta.rect.right, tb.rect.right) - Math.max(ta.rect.left, tb.rect.left);
-              const overlapY = Math.min(ta.rect.bottom, tb.rect.bottom) - Math.max(ta.rect.top, tb.rect.top);
-              const minOverlap = ta.oblique && tb.oblique ? 10 : 2;
-              if (overlapX > minOverlap && overlapY > minOverlap) {
-                overlappingTexts.push({
-                  a: ta.text,
-                  b: tb.text,
-                  overlap_x: Math.round(overlapX),
-                  overlap_y: Math.round(overlapY),
-                });
-              }
-            }
-          }
-        }
-        return {
-          diagram: svg.getAttribute('data-diagram') || 'unnamed',
-          width: Math.round(sr.width),
-          height: Math.round(sr.height),
-          marks,
-          clipped_texts: clippedTexts,
-          overlapping_texts: overlappingTexts,
-        };
-      });
-
-      const duplicateSvgIds = [];
-      const svgIdMap = new Map();
-      for (const el of document.querySelectorAll('svg [id], svg[id]')) {
-        const id = el.getAttribute('id');
-        if (!id) continue;
-        const entry = svgIdMap.get(id) || { id, count: 0, tags: [] };
-        entry.count += 1;
-        entry.tags.push(el.tagName);
-        svgIdMap.set(id, entry);
-      }
-      for (const entry of svgIdMap.values()) {
-        if (entry.count > 1) duplicateSvgIds.push(entry);
-      }
-
       // Detect decorative border-left accent strips (border-left >= 2px without matching top/right/bottom)
       const borderLeftViolations = [];
       for (const el of document.querySelectorAll('body *')) {
@@ -361,13 +218,26 @@ async function auditQualiReportWithBrowser(browser, {
           .map((el) => el.getAttribute('src') || el.getAttribute('href') || '')
           .filter((value) => /^https?:/i.test(value)),
         unresolved_token: unresolvedMatch ? unresolvedMatch[0] : null,
-        svg_diagrams: svgDiagrams,
-        duplicate_svg_ids: duplicateSvgIds,
         border_left_violations: borderLeftViolations,
         horizontal_overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 2,
         overflowing_elements: overflowing,
       };
     });
+
+    const svgAudit = await auditSvgGeometryAndDuplicateIdsInPage(desktop, {
+      svgSelector: 'svg.method-svg',
+      checkClip: true,
+      checkCalloutCollisions: false,
+    });
+    audit.svg_diagrams = svgAudit.items.map(({ diagram, width, height, marks, clipped_texts, overlapping_texts }) => ({
+      diagram,
+      width,
+      height,
+      marks,
+      clipped_texts,
+      overlapping_texts,
+    }));
+    audit.duplicate_svg_ids = svgAudit.duplicate_svg_ids;
 
     // Check watermark zero-overlap on Desktop 1440x900 (top and scrolled bottom)
     audit.watermark_overlaps_desktop = await detectWatermarkOverlaps(desktop, { checkBottom: true });

@@ -93,6 +93,10 @@
           },
           "status": {
             "enum": ["approved", "hypothesis", "downgraded", "rejected"]
+          },
+          "claim_nature": {
+            "enum": ["empirical", "generative_hypothesis"],
+            "description": "Optional epistemic nature of the claim: empirical (corpus-grounded finding, default when omitted) vs generative_hypothesis (tension-driven strategic provocation hypothesis)."
           }
         }
       }

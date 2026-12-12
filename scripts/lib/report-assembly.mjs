@@ -1,13 +1,17 @@
 /**
+ * AUTO-GENERATED FROM SHARED PRIMITIVE — DO NOT EDIT DIRECTLY.
+ * Canonical source in skills library: _shared/primitives/report-assembly.mjs (sync via _maintenance/sync-shared-primitives.mjs)
  * ADR-0019 Sibling Sync Pair [report-assembly]:
  *   - 01-data-analysis/planners-quali-box/scripts/lib/report-assembly.mjs
  *   - 01-data-analysis/planners-quanti-box/scripts/lib/report-assembly.mjs
  * Cross-repo parity test: _maintenance/test_shared_primitives_parity.mjs
- *
+ */
+/**
  * Local single-file HTML report assembly and offline contract validation.
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 
 export const CANONICAL_WATERMARK = '阿祖不看 TVC · demyth.info';
 
@@ -21,6 +25,109 @@ export const EXTERNAL_DEPENDENCY_RULES = [
 
 const UNRESOLVED_PLACEHOLDER_RE = /\{\{[A-Z0-9_]+\}\}/g;
 const TEMPLATE_SLOT_RE = /\{\{([A-Z0-9_]+)\}\}/g;
+
+export function isWellFormedHtmlDocument(html) {
+  const source = String(html ?? '');
+  if (!source.trim() || source.includes('\0')) return false;
+  return /<html[\s>]/i.test(source) && /<\/body>/i.test(source) && /<\/html>\s*$/i.test(source);
+}
+
+/**
+ * Assert that a written report file on disk exists, has byte size > 0, and satisfies
+ * minimal format structure (`html` closing tags or non-blank `markdown`).
+ */
+export function assertWrittenReportArtifact(filePath, format = 'html') {
+  if (!filePath) {
+    throw new Error(`Missing target path for ${format} report artifact`);
+  }
+  const resolved = resolve(filePath);
+  if (!existsSync(resolved)) {
+    throw new Error(`Rendered ${format} artifact does not exist on disk: ${resolved}`);
+  }
+  const st = statSync(resolved);
+  if (!st.isFile()) {
+    throw new Error(`Rendered ${format} artifact path is not a regular file: ${resolved}`);
+  }
+  if (st.size <= 0) {
+    throw new Error(`Rendered ${format} artifact is empty (0 bytes): ${resolved}`);
+  }
+  const raw = readFileSync(resolved, 'utf8');
+  if (raw.includes('\0')) {
+    throw new Error(`Rendered ${format} artifact is unparseable (contains null bytes): ${resolved}`);
+  }
+  const normalizedFormat = String(format ?? '').toLowerCase();
+  if (normalizedFormat === 'html') {
+    if (!isWellFormedHtmlDocument(raw)) {
+      throw new Error(`Rendered HTML artifact is malformed or missing closing </body></html> tags: ${resolved}`);
+    }
+  } else if (normalizedFormat === 'markdown' || normalizedFormat === 'md') {
+    if (!raw.trim()) {
+      throw new Error(`Rendered Markdown artifact is blank (whitespace-only): ${resolved}`);
+    }
+  } else {
+    throw new Error(`Unsupported report artifact format: ${format}`);
+  }
+  return { path: resolved, bytes: st.size };
+}
+
+/**
+ * Atomically write and verify a report artifact (`html` or `markdown`), guaranteeing
+ * that an empty/1-byte/malformed output never overwrites a pre-existing good file.
+ */
+export function writeVerifiedReportArtifact(filePath, content, format = 'html') {
+  const resolved = resolve(filePath);
+  const dir = dirname(resolved);
+  mkdirSync(dir, { recursive: true });
+  const tmpPath = join(dir, `.${basename(resolved)}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`);
+  let renamed = false;
+  try {
+    writeFileSync(tmpPath, String(content ?? ''), 'utf8');
+    assertWrittenReportArtifact(tmpPath, format);
+    renameSync(tmpPath, resolved);
+    renamed = true;
+    return assertWrittenReportArtifact(resolved, format);
+  } finally {
+    if (!renamed && existsSync(tmpPath)) {
+      try { unlinkSync(tmpPath); } catch { /* ignore cleanup error */ }
+    }
+  }
+}
+
+/**
+ * Stage, verify, and atomically commit a paired HTML + optional Markdown report together
+ * so a failure in either artifact never partially overwrites the other on disk.
+ */
+export function writeVerifiedReportPair({ htmlPath, htmlContent, mdPath = null, mdContent = null }) {
+  const staged = [];
+  try {
+    const stageOne = (targetPath, content, format) => {
+      const resolved = resolve(targetPath);
+      const dir = dirname(resolved);
+      mkdirSync(dir, { recursive: true });
+      const tmpPath = join(dir, `.${basename(resolved)}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`);
+      writeFileSync(tmpPath, String(content ?? ''), 'utf8');
+      assertWrittenReportArtifact(tmpPath, format);
+      staged.push({ tmpPath, resolved, format, renamed: false });
+    };
+    stageOne(htmlPath, htmlContent, 'html');
+    if (mdPath) {
+      stageOne(mdPath, mdContent, 'markdown');
+    }
+    for (const item of staged) {
+      renameSync(item.tmpPath, item.resolved);
+      item.renamed = true;
+    }
+    const htmlReceipt = assertWrittenReportArtifact(staged[0].resolved, 'html');
+    const mdReceipt = staged[1] ? assertWrittenReportArtifact(staged[1].resolved, 'markdown') : null;
+    return { html: htmlReceipt, markdown: mdReceipt };
+  } finally {
+    for (const item of staged) {
+      if (!item.renamed && existsSync(item.tmpPath)) {
+        try { unlinkSync(item.tmpPath); } catch { /* ignore cleanup error */ }
+      }
+    }
+  }
+}
 
 function countRegexMatches(text, re) {
   const counts = new Map();
@@ -120,9 +227,15 @@ export function assembleReport({
 
   let resolvedOut = null;
   if (outPath) {
-    resolvedOut = resolve(outPath);
-    mkdirSync(dirname(resolvedOut), { recursive: true });
-    writeFileSync(resolvedOut, html, 'utf8');
+    if (!isWellFormedHtmlDocument(html)) {
+      return {
+        valid: false,
+        error: 'malformed_html_structure',
+        written: false,
+        html,
+      };
+    }
+    resolvedOut = writeVerifiedReportArtifact(outPath, html, 'html').path;
   }
 
   return {
@@ -149,6 +262,10 @@ export function validateReportHtml(html, {
   const warnings = [];
   const err = (code, message) => errors.push({ code, message });
   const warn = (code, message) => warnings.push({ code, message });
+
+  if (!isWellFormedHtmlDocument(source)) {
+    err('malformed_html_structure', '报告为空或缺少闭合文档结构（需包含 <html>…</body></html>）');
+  }
 
   for (const [pattern, code, message] of EXTERNAL_DEPENDENCY_RULES) {
     if (pattern.test(source)) err(code, message);

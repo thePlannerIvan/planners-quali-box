@@ -65,6 +65,10 @@ function runCheckStaticDocs() {
   assert.match(skillText, /--from-quanti-analysis/, 'SKILL.md must expose --from-quanti-analysis reverse handoff');
   assert.match(skillText, /--where/, 'SKILL.md must expose declarative --where slicing');
   assert.match(skillText, /upstream_metric_refs/, 'SKILL.md must expose upstream_metric_refs citation pointer');
+  assert.match(skillText, /实证诊断型透镜（Diagnostic Lenses）/, 'SKILL.md must document Diagnostic Lenses tier');
+  assert.match(skillText, /策略激发型透镜（Generative Lenses）/, 'SKILL.md must document Generative Lenses tier');
+  assert.match(skillText, /claim_nature/, 'SKILL.md must document claim_nature tag distinction');
+  assert.match(skillText, /cep_map/, 'SKILL.md must document cep_map CEP 7W auxiliary lens');
   assert.doesNotMatch(skillText, /confirmation_status/, 'SKILL.md must not revive confirmation_status state machine');
   assert.doesNotMatch(skillText, /report-data\.json|validate_evidence\.mjs|assets\/methods\//, 'SKILL.md must not reference retired legacy scaffolding');
   assert.doesNotMatch(skillText, /编码语料（coded-corpus）|coded-corpus\.jsonl/, 'SKILL.md must use 分析底表（Analysis Dataset） rather than retired primary coded-corpus wording');
@@ -110,7 +114,7 @@ function runCheckStaticDocs() {
       .map((name) => path.join('references', name)),
   ];
   const retiredDocPatterns = [
-    { rx: /编码语料（coded-corpus）/, label: 'retired primary term 编码语料（coded-corpus）' },
+    { rx: /编码语料/, label: 'retired term 编码语料' },
     { rx: /#111111|#B8321A|#E8E8E2/i, label: 'retired legacy color token (#111111 / #B8321A / #E8E8E2)' },
     { rx: /纯黑顶部锚定块|左侧纯黑目录导航|深色抽屉|黑底首屏|哑光赭石/, label: 'retired dark hero/drawer or legacy TBWA palette wording' },
     { rx: /账本|样本账目|官方性账目|来源索引|护栏|闸门|围栏|防线|审阅页|审计副本|Storyline 工作台|核查工作台/, label: 'GLOSSARY _Avoid_ term' },

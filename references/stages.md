@@ -100,7 +100,7 @@
 将候选解释视为待证伪主张，从主张逆向回到证据、反证与规范语料，建立三份核心清单：
 
 - **`evidence-index.json`**（契约 `contracts/evidence-index.schema.json`）：保持稳定定位器与规范化原文或可机械回查的连续节选；隐私脱敏时填 `redaction_note` 并保留足够连续原文。
-- **`claim-ledger.json`**（契约 `contracts/claim-ledger.schema.json`）：`confidence` 取值 `高` / `中` / `低`，具体依据与适用范围写入 `confidence_reason` 与 `boundary`；正式主张配至少两条独立支持证据（天然单源语料显式设 `single_source_downgrade: true` 并降信）。
+- **`claim-ledger.json`**（契约 `contracts/claim-ledger.schema.json`）：`confidence` 取值 `高` / `中` / `低`，具体依据与适用范围写入 `confidence_reason` 与 `boundary`；支持可选 `claim_nature`（`empirical` 语料实证，省略时默认；`generative_hypothesis` 激发性假说，供策略激发型透镜显式标注高阶张力与趋势推演假说）；正式主张配至少两条独立支持证据（天然单源语料显式设 `single_source_downgrade: true` 并降信）。
 - **`metrics-ledger.json`**（契约 `contracts/metrics-ledger.schema.json`）：经 `quali.mjs corpus aggregate` 从 `analysis-dataset.jsonl`（向后兼容 `coded-corpus.jsonl`）确定性生成，区分 `kind: "ratio"`（带互斥 `partition_id`）与 `kind: "scalar"`。台账保留完整聚合与交叉表供审计与折叠展示，报告正文仅按需绑定核心指标至 `report-spec.json` 的 `metric_refs` 与结构图槽位，无需把辅助备份指标强行写入正文。
 
 按以下顺序完成语义逆向审计（语义成立由本阶段核查决定，机械校验在阶段 5 统一运行）：
@@ -121,7 +121,7 @@
 
 ### 阶段 5：编译、门禁与视觉自检
 
-1. **组装纯结构化 `report-spec.json`**：遵循 `contracts/report-spec.schema.json` 与 [assets/report-style-guide.md](../assets/report-style-guide.md) 的观察性短题与`渐进折叠（Progressive Disclosure）`规范：先写结论摘要（1 句短回答、3–5 条单句结论、1–3 条单句建议、整体置信度、一行决策边界与一句话确认范围），再填数据来源、对应主方法的 `method_visual` 字段、`claim_refs`、正文核心绑定的 `metric_refs`、按需引用的 `upstream_metric_refs`（格式见 [references/06-script-routing.md](06-script-routing.md)）与附录。全字段保持纯文本结构，遵循`正文可读性规范`（正文仅用 `[E01]`、`[E02]` 等干净短代号），正文提炼机制与边界而不与结构图复读。
+1. **组装纯结构化 `report-spec.json`**：遵循 `contracts/report-spec.schema.json` 与 [assets/report-style-guide.md](../assets/report-style-guide.md) 的观察性短题与`渐进折叠（Progressive Disclosure）`规范：先写结论摘要（1 句短回答、3–5 条单句结论、1–3 条单句建议、整体置信度、一行决策边界与一句话确认范围），再填数据来源、对应主方法的 `method_visual` 字段、可选 `cep_map`（Romaniuk 7W `品类入口图谱（CEP 7W Map）`）、`claim_refs`、正文核心绑定的 `metric_refs`、按需引用的 `upstream_metric_refs`（格式见 [references/06-script-routing.md](06-script-routing.md)）与附录。全字段保持纯文本结构，遵循`正文可读性规范`（正文仅用 `[E01]`、`[E02]` 等干净短代号），正文提炼机制与边界而不与结构图复读。
 2. **执行`单源编译（Single-source render）`**：运行 `node "<Q>/scripts/quali.mjs" render <run-dir>`，一次生成内容同源的 `report.md`（100% 全量展开）与瑞士纸白离线单文件 `report.html`（含纸白首屏、桌面左侧轻量常驻目录、对应主方法的`方法专用结构图`、合并主张卡与 `<details>` 渐进折叠区、`<meta name="artifact-version">` 与防遮挡署名水印；`upstream_metric_refs` 溯源表渲染规则见 [references/06-script-routing.md](06-script-routing.md)）。
 3. **通过`门禁（Gate）`并登记交接**：运行 `node "<Q>/scripts/quali.mjs" check <run-dir>`（源文件就地存在时推荐加 `--strict-files`），一次性校验来源台账与 `repaired_from` 哈希、底表原始列不可变、非 `unverified_summary` 支撑、逐字回溯、独立来源、反证、指标复算与 `upstream_metric_refs` 隔离核验（反向全扫 `unregistered_report_number`，放行四位分子比例）及双格式确定性重编闭环；退出码 `0` 时自动写出 `verified-analysis.json`（优先挂链 `analysis-dataset.jsonl`）并登记至 `source-index.json` 的`可继承的分析结果（verified_analysis）`（上游全为合格来源时签发 `verified_derived`）。如有报错，修正源清单或 `report-spec.json` 后重跑 `render` → `check`。
 4. **单次无头 Chromium 视觉自检**：运行 `node "<Q>/scripts/quali.mjs" visual-smoke <run-dir>/report.html <run-dir>/visual-smoke`，校验 1440×900 纸白首屏（见一句核心答案与 ≥3 条短结论）、左侧轻量纸白目录零遮挡且可点击跳转、`<details>` 默认折叠且点击展开、署名水印与正文/页脚零重叠、方法主图清晰无裁切、390px 移动端目录折叠且零横向溢出、打印 PDF 清洁及零控制台错误；目检生成截图，发现异常即修正源数据再复核。

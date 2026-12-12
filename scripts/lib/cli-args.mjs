@@ -1,16 +1,19 @@
 /**
+ * AUTO-GENERATED FROM SHARED PRIMITIVE — DO NOT EDIT DIRECTLY.
+ * Canonical source in skills library: _shared/primitives/cli-args.mjs (sync via _maintenance/sync-shared-primitives.mjs)
  * ADR-0019 Sibling Sync Pair [cli-args]:
  *   - 00-system/planners-fact-check/scripts/lib/cli-args.mjs
  *   - 01-data-analysis/planners-quali-box/scripts/lib/cli-args.mjs
  *   - 01-data-analysis/planners-quanti-box/scripts/lib/cli-args.mjs
  * Cross-repo parity test: _maintenance/test_shared_primitives_parity.mjs
- *
+ */
+/**
  * 统一严格 CLI 参数解析器（零外部依赖）。
  *
  * 纪律：
- * - 显式声明 booleans / values / multiValues：布尔选项永不吞掉紧跟其后的位置参数；
+ * - 显式声明 booleans / values / multiValues 表：布尔选项永不吞掉紧跟其后的位置参数；
  * - 未知选项、布尔选项带 =value、值选项缺值均立即抛出 CliExit(2)；
- * - 支持 --flag=value、-- 分隔符、全路径 --help / -h，并显式拒收已退役的 --scope。
+ * - 支持 --flag=value（含以 -- 开头的值）、-- 分隔符、全路径 --help / -h，并显式拒收已退役的 --scope。
  */
 
 export class CliExit extends Error {
@@ -104,6 +107,12 @@ export function strFlag(flags, key) {
   return String(v);
 }
 
+export function listFlag(flags, key) {
+  const v = flags[key];
+  if (!v) return [];
+  return Array.isArray(v) ? v.map(String) : [String(v)];
+}
+
 export function intFlag(flags, key, defaultVal = undefined, { min = undefined, max = undefined } = {}) {
   const raw = strFlag(flags, key);
   if (raw === undefined) return defaultVal;
@@ -114,6 +123,16 @@ export function intFlag(flags, key, defaultVal = undefined, { min = undefined, m
   if (min !== undefined && num < min) cliFail(`选项 ${key} 必须 >= ${min}（收到 ${num}）`);
   if (max !== undefined && num > max) cliFail(`选项 ${key} 必须 <= ${max}（收到 ${num}）`);
   return num;
+}
+
+export function parseJsonFlag(flags, key) {
+  const raw = strFlag(flags, key);
+  if (raw === undefined) return undefined;
+  try {
+    return JSON.parse(raw);
+  } catch (e) {
+    cliFail(`${key} 不是合法 JSON：${e.message}`);
+  }
 }
 
 export function isBlank(value) {

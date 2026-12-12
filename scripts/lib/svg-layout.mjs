@@ -4,6 +4,7 @@
  * horizontal frequency bar chart for planners-quali-box.
  */
 import crypto from 'node:crypto';
+import { wrapBalancedCjkLines } from './cjk-line-break.mjs';
 
 export const FONT_SANS = 'Inter,"SF Pro Text","PingFang SC","Noto Sans CJK SC","Hiragino Sans GB",system-ui,-apple-system,sans-serif';
 export const FONT_DISPLAY = 'Inter,"SF Pro Display","PingFang SC","Noto Sans CJK SC","Hiragino Sans GB",system-ui,-apple-system,sans-serif';
@@ -194,65 +195,16 @@ export function estimateTextWidth(text, fontSize = 13) {
   return Math.ceil(units * fontSize);
 }
 
-const NO_LINE_START_RE = /^[，。、；：！？）》」』】…,.!?;:)\]}]/;
-
 /**
- * CJK-aware line wrapper with deterministic width budget, kinsoku-lite punctuation
- * guard (no orphan leading punctuation), and clean ellipsis truncation.
+ * CJK-aware semantic balanced line wrapper with deterministic width budget,
+ * full Kinsoku Shori punctuation guard, clitic particle protection, and clean ellipsis truncation.
  */
 export function wrapSvgLines(text, maxWidthPx, fontSize = 13, maxLines = 3) {
-  const cleaned = String(text ?? '').replace(/\s+/g, ' ').trim();
-  if (!cleaned) return [''];
-
-  const lines = [];
-  let current = '';
-  let currentW = 0;
-  const chars = [...cleaned];
-
-  for (let i = 0; i < chars.length; i += 1) {
-    const ch = chars[i];
-    const chW = measureCharUnits(ch) * fontSize;
-    if (current && currentW + chW > maxWidthPx) {
-      if (NO_LINE_START_RE.test(ch)) {
-        current += ch;
-        lines.push(current.trimEnd());
-        current = '';
-        currentW = 0;
-      } else {
-        const lastSpace = current.lastIndexOf(' ');
-        const isAsciiChar = ch.charCodeAt(0) < 128 && ch !== ' ';
-        if (isAsciiChar && lastSpace > 0 && current.length - lastSpace <= 16) {
-          const head = current.slice(0, lastSpace).trimEnd();
-          const tail = current.slice(lastSpace + 1);
-          lines.push(head);
-          current = tail + ch;
-          currentW = estimateTextWidth(current, fontSize);
-        } else {
-          lines.push(current.trimEnd());
-          current = ch === ' ' ? '' : ch;
-          currentW = ch === ' ' ? 0 : chW;
-        }
-      }
-      if (lines.length === maxLines) {
-        if (current.trim() || i < chars.length - 1) {
-          let last = lines[maxLines - 1];
-          while (last.length > 1 && estimateTextWidth(`${last}…`, fontSize) > maxWidthPx) {
-            last = last.slice(0, -1);
-          }
-          lines[maxLines - 1] = `${last.trimEnd()}…`;
-        }
-        return lines;
-      }
-    } else {
-      current += ch;
-      currentW += chW;
-    }
-  }
-
-  if (current.trim()) {
-    lines.push(current.trimEnd());
-  }
-  return lines.length ? lines.slice(0, maxLines) : [''];
+  return wrapBalancedCjkLines(text, maxWidthPx, {
+    fontSize,
+    maxLines,
+    measureText: estimateTextWidth,
+  });
 }
 
 export function renderSvgTextLines({
