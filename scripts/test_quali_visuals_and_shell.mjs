@@ -1750,14 +1750,20 @@ test('Q-04 Progressive Disclosure: consolidates theme/claim hierarchy, caps inli
   assert.ok(c02CounterMatch, 'C02 counter_search_note must fold into <details data-fold="counter-evidence">');
   assert.ok(c02CounterMatch[0].includes('未见对休闲复古款鞋垫的正面反例'));
 
-  // 4. Metrics table folded inside <details data-fold="metrics-ledger">
+  // 4. Metrics table folded inside <details data-fold="metrics-ledger"> with canonical 关键指标汇总表 / 指标汇总 headings (zero 账本 / 样本账目 / 来源索引)
   const metricsSecMatch = html.match(/<section\b[^>]*id="metrics"[\s\S]*?<\/section>/);
   assert.ok(metricsSecMatch, 'missing #metrics section');
-  assert.match(metricsSecMatch[0], /<details\b[^>]*data-fold="metrics-ledger"[\s\S]*?<table[\s\S]*?<\/details>/, 'metrics ledger table must be folded in <details data-fold="metrics-ledger">');
+  assert.match(metricsSecMatch[0], /data-nav-title="指标汇总"/, '#metrics section must use data-nav-title="指标汇总"');
+  assert.match(metricsSecMatch[0], /<h2>关键指标汇总表<\/h2>/, '#metrics section must render <h2>关键指标汇总表</h2>');
+  assert.match(metricsSecMatch[0], /<summary>展开完整关键指标汇总表<\/summary>/, '#metrics fold summary must render 展开完整关键指标汇总表');
+  assert.match(metricsSecMatch[0], /<details\b[^>]*data-fold="metrics-ledger"[\s\S]*?<table[\s\S]*?<\/details>/, 'metrics table must stay folded in <details data-fold="metrics-ledger">');
+  assert.match(html, /<h3>样本构成与处理<\/h3>/, 'report.html must render <h3>样本构成与处理</h3>');
+  assert.doesNotMatch(html, /账本|样本账目|来源索引/, 'report.html must NOT emit _Avoid_ terms 账本 / 样本账目 / 来源索引');
 
-  // 5. Markdown report.md remains 100% expanded with zero <details> tags
+  // 5. Markdown report.md remains 100% expanded with zero <details> tags and canonical headings
   assert.doesNotMatch(md, /<details/i, 'report.md must NOT contain HTML <details> folding');
-  for (const token of ['[E01]', '[E02]', '[E03]', '[E04]', '[E05]', '[E06]', '未见对休闲复古款鞋垫的正面反例', '## 关键指标账本', 'T1 · 正向脚感与宽楦承托', 'T2 · 休闲支线鞋垫与楦型摩擦']) {
+  assert.doesNotMatch(md, /账本|样本账目|来源索引/, 'report.md must NOT emit _Avoid_ terms 账本 / 样本账目 / 来源索引');
+  for (const token of ['[E01]', '[E02]', '[E03]', '[E04]', '[E05]', '[E06]', '未见对休闲复古款鞋垫的正面反例', '## 关键指标汇总表', '### 样本构成与处理', 'T1 · 正向脚感与宽楦承托', 'T2 · 休闲支线鞋垫与楦型摩擦']) {
     assert.ok(md.includes(token), `report.md must stay 100% expanded and include: ${token}`);
   }
 

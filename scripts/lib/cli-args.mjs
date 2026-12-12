@@ -32,15 +32,17 @@ export function parseStrictArgs(argv, { booleans = [], values = [], multiValues 
   const multiSet = new Set(multiValues);
   const flags = {};
   const positionals = [];
+  let passthrough = [];
 
   for (let i = 0; i < argv.length; i += 1) {
     const token = argv[i];
     if (token === '--') {
-      positionals.push(...argv.slice(i + 1));
+      passthrough = argv.slice(i + 1);
+      positionals.push(...passthrough);
       break;
     }
     if (token === '--help' || token === '-h') {
-      return { help: true, flags, positionals };
+      return { help: true, flags, positionals, passthrough };
     }
     if (!token.startsWith('-') || token === '-') {
       positionals.push(token);
@@ -87,13 +89,13 @@ export function parseStrictArgs(argv, { booleans = [], values = [], multiValues 
       continue;
     }
 
-    if (rawKey === '--scope') {
-      cliFail('选项 --scope 已退役；请明确区分 --read-scope（已读范围）与 --gap-scope（未读缺口）');
+    if (rawKey === '--scope' || rawKey === '--coverage-scope') {
+      cliFail(`选项 ${rawKey} 已退役；请明确区分 --read-scope（已读范围）与 --gap-scope（未读缺口）`);
     }
     cliFail(`未知参数：${rawKey}（使用 --help 查看支持的选项）`);
   }
 
-  return { help: false, flags, positionals };
+  return { help: false, flags, positionals, passthrough };
 }
 
 export function strFlag(flags, key) {

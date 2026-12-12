@@ -56,7 +56,8 @@ export function injectWatermark(html, watermark = CANONICAL_WATERMARK) {
 /**
  * Assemble a self-contained HTML report in a SINGLE pass over `frameHtml` so user-supplied
  * content/placeholder values containing `{{WATERMARK}}` or `{{FOO}}` are NEVER re-substituted
- * or mistaken for unresolved template slots.
+ * or mistaken for unresolved template slots, and `placeholders.WATERMARK` can NEVER blank out
+ * or override the report watermark.
  */
 export function assembleReport({
   frameHtml,
@@ -67,16 +68,15 @@ export function assembleReport({
   allowExternal = false,
   outPath = null,
 }) {
-  const normalizedWatermark = String(watermark ?? '').trim();
+  const normalizedWatermark = String(watermark ?? CANONICAL_WATERMARK).trim();
   const slotMap = new Map();
-  slotMap.set('REPORT_STYLE', String(styleCss ?? ''));
-  slotMap.set('REPORT_CONTENT', String(contentHtml ?? ''));
   for (const [key, value] of Object.entries(placeholders ?? {})) {
+    if (key === 'WATERMARK') continue;
     slotMap.set(key, String(value ?? ''));
   }
-  if (!slotMap.has('WATERMARK')) {
-    slotMap.set('WATERMARK', normalizedWatermark);
-  }
+  slotMap.set('REPORT_STYLE', String(styleCss ?? ''));
+  slotMap.set('REPORT_CONTENT', String(contentHtml ?? ''));
+  slotMap.set('WATERMARK', normalizedWatermark);
 
   const frame = String(frameHtml ?? '');
   const unresolvedSet = new Set();

@@ -143,7 +143,7 @@ function renderEvidenceItemMd(ev) {
 function buildMetricsSection(metrics) {
   if (!metrics.length) return { md: '', html: '' };
   const mdLines = [
-    '## 关键指标账本',
+    '## 关键指标汇总表',
     '',
     '| 指标 | 类型 | 计算值与口径 | 报告字面 | 筛选条件 |',
     '|---|---|---|---|---|',
@@ -166,12 +166,12 @@ function buildMetricsSection(metrics) {
     </tr>`);
   }
 
-  const html = `<section class="section" id="metrics" data-nav-title="指标账本" tabindex="-1">
-    <p class="eyebrow">指标账本</p>
-    <h2>关键指标账本</h2>
-    <p class="dek">正文与图表数值均源自本复算台账；完整明细表默认折叠，按需展开核对口径与筛选条件。</p>
+  const html = `<section class="section" id="metrics" data-nav-title="指标汇总" tabindex="-1">
+    <p class="eyebrow">指标汇总</p>
+    <h2>关键指标汇总表</h2>
+    <p class="dek">正文与图表数值均源自本复算汇总表；完整明细表默认折叠，按需展开核对口径与筛选条件。</p>
     <details class="fold fold--panel" data-fold="metrics-ledger">
-      <summary>展开完整关键指标账本</summary>
+      <summary>展开完整关键指标汇总表</summary>
       <div class="table-wrap"><table>
         <thead><tr><th>指标</th><th>类型</th><th class="num">计算值与口径</th><th class="num">报告字面</th><th>筛选条件</th></tr></thead>
         <tbody>${rowsHtml.join('\n')}</tbody>
@@ -486,7 +486,7 @@ export function compileReportArtifacts({
     '|---|---|---|---|---|---|',
     ...spec.data_sources.map((s) => `| ${escMdCell(s.label)} | ${escMdCell(humanizeProvenance(s.provenance))} | ${escMdCell(humanizeCoverage(s.coverage))} | ${s.record_count} | ${escMdCell(humanizeEvidenceRole(s.evidence_role))} | ${escMdCell(s.notes || '')} |`),
     '',
-    '### 样本账目与处理',
+    '### 样本构成与处理',
     ...spec.sample_ledger.map((item) => `- ${item}`),
     '',
     '### 字段、证据角色与缺口',
@@ -497,7 +497,7 @@ export function compileReportArtifacts({
     findingsSection.md,
     '',
     ...(metricsSection.md ? [metricsSection.md, ''] : []),
-    '## 附录：来源索引、方法参数与限制',
+    '## 附录：来源台账、方法参数与限制',
     '',
     '### 原始数据与抽样',
     ...spec.appendix.sampling.map((item) => `- ${item}`),

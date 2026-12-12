@@ -768,7 +768,7 @@ export function validateMetrics(value) {
             if (Math.abs(parsedVal - metric.value) > tol) {
               errors.push({
                 code: 'metric_scalar_mismatch',
-                message: `${at} scalar 展示字面 "${tok}" 解析值 ${parsedVal} 与账本 value=${metric.value} 不一致`,
+                message: `${at} scalar 展示字面 "${tok}" 解析值 ${parsedVal} 与指标汇总表 value=${metric.value} 不一致`,
               });
             }
           }
@@ -814,7 +814,7 @@ export function validateMetrics(value) {
               if (Math.abs(fn - metric.numerator) > 1e-9 || Math.abs(fd - metric.denominator) > 1e-9) {
                 errors.push({
                   code: 'metric_fraction_mismatch',
-                  message: `${at} report_tokens "${tok}" 与账本 ${metric.numerator}/${metric.denominator} 不一致`,
+                  message: `${at} report_tokens "${tok}" 与指标汇总表 ${metric.numerator}/${metric.denominator} 不一致`,
                 });
               }
             }

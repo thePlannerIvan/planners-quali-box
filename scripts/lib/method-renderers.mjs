@@ -1576,7 +1576,7 @@ export function renderMethodSection(method, visual, { evidenceById, metricsById 
           meta: diagLabel,
           metaTone: 'muted',
           svg: barSvg,
-          caption: '低饱和深朱红单点锁定最高频核心主题，数值直接源自已校验指标账本；各主题明细默认折叠，与下方核心主张卡片合并呈阅。',
+          caption: '低饱和深朱红单点锁定最高频核心主题，数值直接源自已校验指标汇总表；各主题明细默认折叠，与下方核心主张卡片合并呈阅。',
         }) : ''}${themeFoldHtml}`,
       });
 

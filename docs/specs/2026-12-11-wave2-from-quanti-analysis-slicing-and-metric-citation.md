@@ -101,7 +101,7 @@ We test **observable external behavior through three existing high-level seams**
 - `planners-quanti-box` `compute` thin derived-column merge and `enriched-dataset.jsonl` stamping — specified in the sibling `planners-quanti-box` Wave 2 Spec.
 - Arbitrary boolean expression parsers (`OR`/`AND`/parentheses/regex AST) inside `--where` (repeatable `col=val1,val2` covers categorical/tier/flag slicing cleanly and deterministically without parser bloat).
 - Modifying `planners-fact-check` `source-index/3.0.0` core schema or visual chart styles (already completed in Wave 1).
-- Runtime syncing (`publish_skills.py`) or GitHub pushing (gated on post-implementation real-world `Quanti → Quali` dogfooding and sign-off).
+- Syncing local runtime copies or pushing to GitHub (gated on post-implementation real-world `Quanti → Quali` dogfooding and sign-off).
 
 ---
 

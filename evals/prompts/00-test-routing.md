@@ -11,5 +11,5 @@
 输出到 `evals/runs/00-routing/`：
 
 - `report.html`（即使证据不足也输出清楚标注的阶段性诊断 HTML）
-- `report.md`（完整分析底稿，含原始数据来源、字段、样本账目和统计口径）
+- `report.md`（完整分析底稿，含原始数据来源、字段、样本构成和统计口径）
 - `report-spec.json` 与 `source-index.json`

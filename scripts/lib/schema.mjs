@@ -16,6 +16,11 @@ export const CONTRACTS_DIR = path.resolve(HERE, '..', '..', 'contracts');
 
 const schemaCache = new Map();
 const patternCache = new Map();
+const ISO_DATE_TIME_RE = /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])[T ](?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)?$/i;
+
+function isValidIsoDateTime(value) {
+  return ISO_DATE_TIME_RE.test(value) && !Number.isNaN(Date.parse(value));
+}
 
 function getCompiledPattern(pattern) {
   let re = patternCache.get(pattern);
@@ -105,6 +110,9 @@ function walk(schema, value, at, errors, root = schema) {
     if (schema.pattern && !getCompiledPattern(schema.pattern).test(value)) {
       errors.push(`${at} does not match ${schema.pattern}`);
     }
+    if (schema.format === 'date-time' && !isValidIsoDateTime(value)) {
+      errors.push(`${at} must be an ISO date-time`);
+    }
   }
   if (typeof value === 'number') {
     if (schema.minimum !== undefined && value < schema.minimum) {
@@ -136,6 +144,11 @@ function walk(schema, value, at, errors, root = schema) {
     for (const key of schema.required ?? []) {
       if (!Object.prototype.hasOwnProperty.call(value, key)) {
         errors.push(`${at} missing required property ${key}`);
+      }
+    }
+    if (schema.propertyNames && typeof schema.propertyNames === 'object') {
+      for (const key of keys) {
+        walk(schema.propertyNames, key, `${at}.${key}`, errors, root);
       }
     }
     for (const key of keys) {

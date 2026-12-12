@@ -100,7 +100,7 @@ record_id | evidence_role | verbatim | need_expression | affiliation_axis
 推荐页面顺序：
 
 1. 一句话定位判断、迁移建议与置信度；
-2. 原始数据、证据角色、样本账目和诊断边界；
+2. 原始数据、证据角色、样本构成和诊断边界；
 3. 二维情感空间主图；
 4. 官方意图 vs 消费者感知；
 5. 各落点证据与反证；

@@ -153,8 +153,8 @@ node evals/run.mjs
 
 - [Planners Quanti Box](https://github.com/thePlannerIvan/planners-quanti-box) —— 表格与结构化数据的定量决策分析
 - [Planners Fact Check](https://github.com/thePlannerIvan/planners-fact-check) —— 多源研究资料的来源台账与事实核查底座
-- [Planners Proposal](https://github.com/thePlannerIvan/planners-proposal) —— 商业提案策略共创与 Storyline 工作台
-- [Planners Bypage](https://github.com/thePlannerIvan/planners-bypage) —— 逐页 PPT 文案、配图与核查工作台
+- [Planners Proposal](https://github.com/thePlannerIvan/planners-proposal) —— 商业提案策略共创与提案主线（Storyline）领域协议
+- [Planners Bypage](https://github.com/thePlannerIvan/planners-bypage) —— 逐页 PPT 正文展开、内容示意图与事实核查门禁
 
 ## English Summary
 

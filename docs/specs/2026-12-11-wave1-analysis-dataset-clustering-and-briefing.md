@@ -136,7 +136,7 @@ A good test verifies **observable external behavior through the highest existing
 - **Wave 2 `Quanti → Quali` Reverse Handoff**: `ingest --from-quanti-analysis`, automatic `partial` + `gap_scope` registration for quantitatively filtered subsets, and legal citation of upstream quantitative `verified_analysis` metrics inside qualitative prose (scheduled for Wave 2 with a real mixed metrics+text dataset).
 - Adding a fourth `来源等级（Provenance）` enum or altering `source-index/3.0.0` core schema semantics in `planners-fact-check`.
 - Introducing external npm packages, Python ML/embedding libraries, or a separate third data-preparation Skill.
-- Re-shooting public showcase screenshots, running runtime skill sync (`publish_skills.py`), or pushing to GitHub (gated on post-implementation visual verification and explicit sign-off).
+- Re-shooting public showcase screenshots, syncing local runtime copies, or pushing to GitHub (gated on post-implementation visual verification and explicit sign-off).
 
 ---
 

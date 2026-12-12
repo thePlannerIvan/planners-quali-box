@@ -27,8 +27,12 @@ def serialize_cell(value):
         return ""
     if isinstance(value, bool):
         return value
-    if isinstance(value, (dt.datetime, dt.date)):
-        return value.isoformat()
+    if isinstance(value, dt.datetime):
+        if value.hour == 0 and value.minute == 0 and value.second == 0 and value.microsecond == 0:
+            return value.strftime("%Y-%m-%d")
+        return value.strftime("%Y-%m-%dT%H:%M:%S")
+    if isinstance(value, dt.date):
+        return value.strftime("%Y-%m-%d")
     if isinstance(value, dt.time):
         return value.isoformat()
     if isinstance(value, float):
@@ -106,16 +110,27 @@ def read_xlsx(
                 for col_idx, header in enumerate(headers):
                     rec[header] = values[col_idx] if col_idx < len(values) else ""
                 rows_out.append(rec)
-            if raw_headers is not None:
-                entry = {
-                    "name": name,
-                    "header_row": header_row,
-                    "headers": headers,
-                    "rows": rows_out,
-                }
-                if meta_only and isinstance(ws.max_row, int):
-                    entry["total_rows"] = ws.max_row
-                sheets_out.append(entry)
+            if raw_headers is None:
+                if selected_sheets:
+                    sys.stderr.write(
+                        f"Requested 1-based header_row {header_row} out of range for sheet '{name}'.\n"
+                    )
+                    sys.exit(1)
+                continue
+            entry = {
+                "name": name,
+                "header_row": header_row,
+                "headers": headers,
+                "rows": rows_out,
+            }
+            if meta_only and isinstance(ws.max_row, int):
+                entry["total_rows"] = ws.max_row
+            sheets_out.append(entry)
+        if not sheets_out and target_sheets:
+            sys.stderr.write(
+                f"Requested 1-based header_row {header_row} out of range for workbook {path.name}.\n"
+            )
+            sys.exit(1)
         return {"path": str(path), "sheets": sheets_out}
     finally:
         wb.close()
@@ -155,6 +170,11 @@ def read_xls(
             sh = wb.sheet_by_name(name)
             try:
                 if sh.nrows < header_row:
+                    if selected_sheets:
+                        sys.stderr.write(
+                            f"Requested 1-based header_row {header_row} out of range for sheet '{name}'.\n"
+                        )
+                        sys.exit(1)
                     continue
                 headers = normalize_headers(sh.row_values(header_row - 1))
                 rows_out = []
@@ -164,7 +184,7 @@ def read_xls(
                         for c in range(sh.ncols):
                             cell = sh.cell(r, c)
                             if cell.ctype == xlrd.XL_CELL_DATE:
-                                raw_vals.append(xlrd.xldate_as_datetime(cell.value, wb.datemode).isoformat())
+                                raw_vals.append(serialize_cell(xlrd.xldate_as_datetime(cell.value, wb.datemode)))
                             else:
                                 raw_vals.append(serialize_cell(cell.value))
                         if not any(v != "" and v is not None for v in raw_vals):
@@ -184,6 +204,11 @@ def read_xls(
                 sheets_out.append(entry)
             finally:
                 wb.unload_sheet(name)
+        if not sheets_out and target_sheets:
+            sys.stderr.write(
+                f"Requested 1-based header_row {header_row} out of range for workbook {path.name}.\n"
+            )
+            sys.exit(1)
         return {"path": str(path), "sheets": sheets_out}
     finally:
         wb.release_resources()

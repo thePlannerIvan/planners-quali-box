@@ -830,25 +830,23 @@ export async function runIngestCommand(argv) {
   const indexPath = path.join(outputDir, 'source-index.json');
   const relSourceRoot = toPosixRelative(outputDir, cwd);
 
+  if (repairedBySourceId.size > 0) {
+    for (const entry of batchEntries) {
+      const rep = repairedBySourceId.get(entry.source_id);
+      if (rep) {
+        entry.analysis_artifacts = buildRepairedAuditArtifacts(rep, outputDir);
+      }
+    }
+  }
+
   await runFactCheckLedger(factCheckCli, ['init', indexPath, '--source-root', relSourceRoot]);
 
-  const needsPostBatchStamp = extraGlobalBlindSpots.length > 0 || repairedBySourceId.size > 0;
+  const needsPostBatchStamp = extraGlobalBlindSpots.length > 0;
   const registerArgs = ['register-batch', indexPath];
   if (!needsPostBatchStamp) registerArgs.push('--stamp');
   if (strictFiles) registerArgs.push('--strict-files');
 
   await runFactCheckLedger(factCheckCli, registerArgs, { input: JSON.stringify(batchEntries) });
-
-  if (repairedBySourceId.size > 0) {
-    const idxDoc = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
-    for (const src of idxDoc.sources ?? []) {
-      const rep = repairedBySourceId.get(src?.source_id);
-      if (!rep || !src?.audit_layer) continue;
-      src.audit_layer.analysis_artifacts = buildRepairedAuditArtifacts(rep, outputDir);
-    }
-    idxDoc.index_sha256 = null;
-    fs.writeFileSync(indexPath, `${JSON.stringify(idxDoc, null, 2)}\n`, 'utf8');
-  }
 
   if (extraGlobalBlindSpots.length > 0) {
     for (const spot of extraGlobalBlindSpots) {

@@ -60,19 +60,25 @@ export const CHECK_HELP = `用法：
 const STALE_SELF_HANDOFF_CODES = new Set([
   'origin_hash_mismatch',
   'origin_bytes_mismatch',
+  'origin_file_absent',
   'verified_analysis_artifact_hash_mismatch',
+  'verified_analysis_artifact_missing',
   'audit_layer_hash_mismatch',
+  'audit_layer_missing',
 ]);
 
-function findSelfHandoffPrefixes(siDoc, siPath, runDir) {
+function isSelfHandoffEntry(s, siPath, runDir) {
+  if (s?.audit_layer?.mode !== 'verified_analysis') return false;
+  if (s.audit_layer.upstream_source_index) return false;
+  if (!s.audit_layer.path) return true;
   const siDir = path.dirname(siPath);
-  const expectedManifest = path.resolve(runDir, 'verified-analysis.json');
+  return path.resolve(siDir, s.audit_layer.path) === path.resolve(runDir, 'verified-analysis.json');
+}
+
+function findSelfHandoffPrefixes(siDoc, siPath, runDir) {
   const prefixes = new Set();
   (siDoc?.sources ?? []).forEach((s, idx) => {
-    if (s?.audit_layer?.mode !== 'verified_analysis') return;
-    if (s.audit_layer.upstream_source_index) return;
-    if (!s.audit_layer.path) return;
-    if (path.resolve(siDir, s.audit_layer.path) === expectedManifest) {
+    if (isSelfHandoffEntry(s, siPath, runDir)) {
       prefixes.add(`sources[${idx}](${s.source_id})`);
     }
   });
@@ -134,7 +140,7 @@ function extractMdNarrativeForMetricCheck(md) {
   let src = String(md ?? '');
   const appendixIdx = src.search(/^##\s+附录/m);
   if (appendixIdx >= 0) src = src.slice(0, appendixIdx);
-  src = src.replace(/(?:^|\r?\n)##\s+(?:关键|完整)?指标(?:账本|台账)[^\n]*\r?\n[\s\S]*?(?=\r?\n##\s+|$)/g, '\n');
+  src = src.replace(/(?:^|\r?\n)##\s+(?:关键|完整)?指标(?:汇总表|汇总|账本|台账)[^\n]*\r?\n[\s\S]*?(?=\r?\n##\s+|$)/g, '\n');
   return src;
 }
 
@@ -411,7 +417,7 @@ async function registerVerifiedAnalysisHandoff({
   }
 
   const upstreamSources = (sourceIndexDoc.sources ?? []).filter(
-    (s) => s.source_id !== handoffId && !(s.audit_layer?.mode === 'verified_analysis' && !s.audit_layer.upstream_source_index),
+    (s) => s.source_id !== handoffId && !isSelfHandoffEntry(s, sourceIndexPath, runDir),
   );
   const readableUpstream = upstreamSources.filter(
     (s) => s.coverage?.status !== 'unread' && s.coverage?.status !== 'excluded',
@@ -427,6 +433,15 @@ async function registerVerifiedAnalysisHandoff({
       error: 'source-index.json 中不存在带合法 provenance 的可读上游原始来源，无法登记 verified_analysis',
     };
   }
+
+  // Collect stale prior self-handoff IDs to replace atomically inside fact-check ledger register
+  const staleSelfIds = [
+    ...new Set(
+      (sourceIndexDoc.sources ?? [])
+        .filter((s) => s.source_id !== handoffId && isSelfHandoffEntry(s, sourceIndexPath, runDir))
+        .map((s) => s.source_id),
+    ),
+  ];
 
   const manifestPath = path.join(runDir, 'verified-analysis.json');
   const datasetInfo = resolveAnalysisDatasetPath(runDir);
@@ -487,6 +502,7 @@ async function registerVerifiedAnalysisHandoff({
     '--analysis-artifacts', JSON.stringify(indexArtifacts),
     '--derived-from-sources', JSON.stringify(derivedFromSources),
     '--counts', JSON.stringify(manifest.counts),
+    ...(staleSelfIds.length > 0 ? ['--replace-ids', JSON.stringify(staleSelfIds)] : []),
     '--stamp',
     ...(strictFiles ? ['--strict-files'] : []),
   ];
@@ -928,7 +944,7 @@ export async function runCheckCommand(argv) {
       if (!mdBuf.equals(expectedMdBuf) || diskMdSha256 !== expectedCompiled.mdSha256) {
         addErr(
           'report_out_of_sync_with_spec',
-          `report.md 与 report-spec.json 及账本重编译字节/SHA-256 不一致（disk SHA-256=${diskMdSha256}，expected SHA-256=${expectedCompiled.mdSha256}；请改写结构化输入后重跑 quali.mjs render）`,
+          `report.md 与 report-spec.json 及关联清单重编译字节/SHA-256 不一致（disk SHA-256=${diskMdSha256}，expected SHA-256=${expectedCompiled.mdSha256}；请改写结构化输入后重跑 quali.mjs render）`,
         );
       }
       const versionMatch = html.match(/<meta\s+name=["']artifact-version["']\s+content=["']([^"']+)["']\s*\/?>/i);
@@ -936,7 +952,7 @@ export async function runCheckCommand(argv) {
       if (!htmlBuf.equals(expectedHtmlBuf) || diskHtmlSha256 !== expectedCompiled.htmlSha256 || htmlVersion !== expectedCompiled.artifactVersion) {
         addErr(
           'report_out_of_sync_with_spec',
-          `report.html 与 report-spec.json 及账本重编译字节/SHA-256 不一致（disk SHA-256=${diskHtmlSha256}，expected SHA-256=${expectedCompiled.htmlSha256}，artifact-version=${htmlVersion ?? 'missing'}，期望 ${expectedCompiled.artifactVersion}；禁止直接手改 HTML，请改写结构化输入后重跑 quali.mjs render）`,
+          `report.html 与 report-spec.json 及关联清单重编译字节/SHA-256 不一致（disk SHA-256=${diskHtmlSha256}，expected SHA-256=${expectedCompiled.htmlSha256}，artifact-version=${htmlVersion ?? 'missing'}，期望 ${expectedCompiled.artifactVersion}；禁止直接手改 HTML，请改写结构化输入后重跑 quali.mjs render）`,
         );
       }
     } else if (errors.length === 0) {

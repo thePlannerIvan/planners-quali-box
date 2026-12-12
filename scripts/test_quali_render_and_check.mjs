@@ -1684,6 +1684,20 @@ test('quali render and check prioritize immutable analysis-dataset.jsonl (regist
   const manifestB = JSON.parse(fs.readFileSync(path.join(runB, 'verified-analysis.json'), 'utf8'));
   const dsArtB = manifestB.analysis_artifacts.find((a) => a.role === 'coded_corpus');
   assert.ok(dsArtB && dsArtB.path === 'coded-corpus.jsonl', 'legacy coded-corpus.jsonl must continue registering coded_corpus artifact');
+
+  // Case C: Renaming handoff-id (or method) after modifying & re-rendering report must prune stale self-handoff entry without self-locking
+  const specB = JSON.parse(fs.readFileSync(path.join(runB, 'report-spec.json'), 'utf8'));
+  specB.meta.subtitle = `${specB.meta.subtitle}（修订版）`;
+  fs.writeFileSync(path.join(runB, 'report-spec.json'), JSON.stringify(specB, null, 2), 'utf8');
+  assert.equal((await runCli(['render', runB])).status, 0);
+  const chkRenamed = await runCli(['check', runB, '--strict-files', '--handoff-id', 'quali-renamed-v2']);
+  assert.equal(chkRenamed.status, 0, `renamed handoff-id check self-locked:\n${chkRenamed.stdout}\n${chkRenamed.stderr}`);
+  const manifestRenamed = JSON.parse(fs.readFileSync(path.join(runB, 'verified-analysis.json'), 'utf8'));
+  assert.equal(manifestRenamed.source_id, 'quali-renamed-v2');
+  assert.ok(!manifestRenamed.derived_from_sources.includes('quali-verified-inductive-thematic'));
+  const siB = JSON.parse(fs.readFileSync(path.join(runB, 'source-index.json'), 'utf8'));
+  assert.equal(siB.sources.some((s) => s.source_id === 'quali-verified-inductive-thematic'), false, 'stale self-handoff entry must be pruned');
+  assert.equal(siB.sources.some((s) => s.source_id === 'quali-renamed-v2'), true);
 });
 
 

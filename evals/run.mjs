@@ -113,6 +113,7 @@ function runCheckStaticDocs() {
     { rx: /编码语料（coded-corpus）/, label: 'retired primary term 编码语料（coded-corpus）' },
     { rx: /#111111|#B8321A|#E8E8E2/i, label: 'retired legacy color token (#111111 / #B8321A / #E8E8E2)' },
     { rx: /纯黑顶部锚定块|左侧纯黑目录导航|深色抽屉|黑底首屏|哑光赭石/, label: 'retired dark hero/drawer or legacy TBWA palette wording' },
+    { rx: /账本|样本账目|官方性账目|来源索引|护栏|闸门|围栏|防线|审阅页|审计副本|Storyline 工作台|核查工作台/, label: 'GLOSSARY _Avoid_ term' },
   ];
   for (const rel of activeDocs) {
     const text = fs.readFileSync(path.join(ROOT, rel), 'utf8');
