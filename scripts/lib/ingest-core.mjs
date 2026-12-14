@@ -10,7 +10,7 @@
  * - 纯 Node 解析 CSV / TSV（RFC-4180 逻辑记录 != 物理行）/ JSON / JSONL；
  * - 借助可选轻量 Python（scripts/lib/read_excel.py）读取多工作表 Excel（.xlsx / .xls）；
  * - 生成规范化语料 normalized-corpus.jsonl，严格分离记录级 record_id 与文件级 source_id；
- * - 经 planners-fact-check/scripts/fact-check.mjs ledger register-batch + stamp 批量写出并校验 source-index.json；
+ * - 经 planners-fact-check/scripts/fact-check.mjs ledger register --json-stdin --stamp 批量写出并校验 source-index.json（source-index/4.0.0）；
  * - 对 unread / excluded 来源严格跳过读盘与语料发射，明确分离 read_scope 与 gap_scope。
  */
 import fs from 'node:fs';
@@ -23,9 +23,10 @@ import { resolveFactCheckCli } from './fact-check-client.mjs';
 import { sha256 } from './json-hash.mjs';
 import { runIngestFromQuantiAnalysis } from './quanti-ingest.mjs';
 import {
+  buildRepairedAnchors,
   buildRepairedAuditArtifacts,
+  buildRepairedMeta,
   formatRepairedAuditMethod,
-  REPAIR_ANCHOR_KINDS,
   resolveRepairedFromSpec,
   safeRealpath,
   toPosixRelative,
@@ -55,7 +56,7 @@ export const INGEST_HELP = `用法：
 
 将 CSV / TSV / JSON / JSONL / Excel(.xlsx/.xls) 原始语料按逻辑记录规范化为
 normalized-corpus.jsonl（稳定 record_id 与文件级 source_id 分离），并经
-planners-fact-check 批量写入与盖章 source-index.json（source-index/3.0.0）。
+planners-fact-check 批量写入与盖章 source-index.json（source-index/4.0.0）。
 
 反向承接上游定量分析（Quanti -> Quali / 往返钻取）：
   --from-quanti-analysis <quanti-run-dir>   从上游定量运行目录的 verified-analysis.json 反向入箱（别名 --quanti-run）
@@ -292,6 +293,11 @@ function findDeclaredBlindSpot(declaredBlindSpots, { sourceId, originPath, absPa
   ));
 }
 
+const DEPRECATED_SCOPE_FLAGS = Object.freeze({
+  '--scope': '请明确区分 --read-scope（已读范围）与 --gap-scope（未读缺口）',
+  '--coverage-scope': '请明确区分 --read-scope（已读范围）与 --gap-scope（未读缺口）',
+});
+
 export async function runIngestCommand(argv) {
   const parsed = parseStrictArgs(argv, {
     booleans: ['--strict-files'],
@@ -303,6 +309,7 @@ export async function runIngestCommand(argv) {
     aliases: {
       '--quanti-run': '--from-quanti-analysis',
     },
+    deprecatedFlags: DEPRECATED_SCOPE_FLAGS,
   });
   if (parsed.help) return { code: 0, stdout: INGEST_HELP.trimEnd() };
 
@@ -416,8 +423,7 @@ export async function runIngestCommand(argv) {
     }
 
     const originAbsPath = repairedInfo ? repairedInfo.rawPath : absPath;
-    const originPath = toPosixRelative(cwd, originAbsPath);
-    const workingOriginRel = toPosixRelative(cwd, absPath);
+    const originPath = toPosixRelative(configDir, originAbsPath);
     const declaredHit = findDeclaredBlindSpot(declaredBlindSpots, { sourceId, originPath, absPath: originAbsPath, configDir, cwd });
     if (declaredHit) {
       matchedBlindSpotIndices.add(declaredBlindSpots.indexOf(declaredHit));
@@ -451,17 +457,8 @@ export async function runIngestCommand(argv) {
       // unread / excluded 严格跳过磁盘读取与语料输出，且不绑定派生审计层路径。
       const format = (dataset.format ?? path.extname(dataset.path).slice(1)).toLowerCase() || 'unknown';
       const defaultKind = format === 'xlsx' || format === 'xls' ? 'workbook' : (format === 'pdf' ? 'document' : 'corpus');
-      const batchItem = {
-        source_id: sourceId,
-        path: originPath,
+      const skippedMeta = {
         kind: dataset.kind ?? defaultKind,
-        coverage: coverageStatus,
-        mode: 'normalized_corpus',
-        audit_method: `${coverageStatus}（跳过读取与语料抽取）`,
-        reason,
-        impact,
-        ...(gapScope ? { gap_scope: gapScope } : {}),
-        ...(rawProvenance ? { provenance: rawProvenance } : {}),
         ...(dataset.role ? { role: dataset.role } : {}),
         ...(dataset.evidence_role && dataset.evidence_role !== 'unassigned' ? { evidence_role: dataset.evidence_role } : {}),
         ...(dataset.url ? { url: dataset.url } : {}),
@@ -469,6 +466,24 @@ export async function runIngestCommand(argv) {
         ...(dataset.analysis_unit ? { analysis_unit: dataset.analysis_unit } : {}),
         conflicts: [],
         notes: dataset.notes ?? '',
+      };
+      const batchItem = {
+        source_id: sourceId,
+        origin: { path: originPath },
+        ...(rawProvenance ? { provenance: rawProvenance } : {}),
+        coverage: {
+          status: coverageStatus,
+          read_scope: null,
+          reason,
+          impact_if_incomplete: impact,
+        },
+        audit_layer: {
+          mode: 'normalized_corpus',
+          path: null,
+          method: `${coverageStatus}（跳过读取与语料抽取）`,
+        },
+        meta: skippedMeta,
+        ...(gapScope ? { blind_spot: { source_id: sourceId, gap_scope: gapScope, reason, impact } } : {}),
       };
       batchEntries.push(batchItem);
       datasetSummaries.push({
@@ -672,38 +687,43 @@ export async function runIngestCommand(argv) {
       repairedInfo
         ? { kind: 'file', value: originPath, note: '未改动原始输入文件（repaired_from.path）' }
         : { kind: 'file', value: originPath },
-      ...(repairedInfo
-        ? [
-            { kind: REPAIR_ANCHOR_KINDS.WORKING_FILE, value: workingOriginRel, note: repairedInfo.summary },
-            { kind: REPAIR_ANCHOR_KINDS.SCRIPT, value: toPosixRelative(cwd, repairedInfo.scriptPath) },
-            { kind: REPAIR_ANCHOR_KINDS.LOG, value: toPosixRelative(cwd, repairedInfo.logPath) },
-          ]
-        : []),
+      ...(repairedInfo ? buildRepairedAnchors(repairedInfo, configDir) : []),
     ];
 
-    batchEntries.push({
-      source_id: sourceId,
-      path: originPath,
+    const entryMeta = {
       kind: dataset.kind ?? (isWorkbook ? 'workbook' : 'corpus'),
       role: dataset.role || `${sourceId}（${format}）`,
-      provenance: rawProvenance,
       ...(dataset.evidence_role && dataset.evidence_role !== 'unassigned' ? { evidence_role: dataset.evidence_role } : {}),
       ...(dataset.url ? { url: dataset.url } : {}),
       ...(dataset.acquisition ? { acquisition: dataset.acquisition } : {}),
-      mode: 'normalized_corpus',
-      audit_path: 'normalized-corpus.jsonl',
-      audit_method: effectiveAuditMethod,
-      ...(repairedInfo ? { snapshot_sha256: repairedInfo.workingSha256 } : {}),
-      coverage: coverageStatus,
-      ...(readScope ? { read_scope: readScope } : {}),
-      ...(gapScope ? { gap_scope: gapScope } : {}),
-      ...(reason ? { reason } : {}),
-      ...(impact ? { impact } : {}),
-      counts,
       ...(dataset.analysis_unit ? { analysis_unit: dataset.analysis_unit } : {}),
+      counts,
       anchors,
+      ...(repairedInfo ? { repaired_from: buildRepairedMeta(repairedInfo, configDir) } : {}),
       conflicts: [],
       notes: dataset.notes ?? '',
+    };
+
+    batchEntries.push({
+      source_id: sourceId,
+      origin: { path: originPath },
+      provenance: rawProvenance,
+      coverage: {
+        status: coverageStatus,
+        read_scope: readScope,
+        reason,
+        impact_if_incomplete: impact,
+      },
+      audit_layer: {
+        mode: 'normalized_corpus',
+        path: 'normalized-corpus.jsonl',
+        method: effectiveAuditMethod,
+        ...(repairedInfo ? { snapshot_sha256: repairedInfo.workingSha256 } : {}),
+      },
+      meta: entryMeta,
+      ...(gapScope && reason && impact
+        ? { blind_spot: { source_id: sourceId, gap_scope: gapScope, reason, impact } }
+        : {}),
     });
 
     datasetSummaries.push({
@@ -786,13 +806,13 @@ export async function runIngestCommand(argv) {
 
   const factCheckCli = resolveFactCheckCli();
   const indexPath = path.join(outputDir, 'source-index.json');
-  const relSourceRoot = toPosixRelative(outputDir, cwd);
+  const relSourceRoot = toPosixRelative(outputDir, configDir);
 
   if (repairedBySourceId.size > 0) {
     for (const entry of batchEntries) {
       const rep = repairedBySourceId.get(entry.source_id);
       if (rep) {
-        entry.analysis_artifacts = buildRepairedAuditArtifacts(rep, outputDir);
+        entry.audit_layer.artifacts = buildRepairedAuditArtifacts(rep, outputDir);
       }
     }
   }
@@ -800,7 +820,7 @@ export async function runIngestCommand(argv) {
   await runFactCheckLedger(factCheckCli, ['init', indexPath, '--source-root', relSourceRoot]);
 
   const needsPostBatchStamp = extraGlobalBlindSpots.length > 0;
-  const registerArgs = ['register-batch', indexPath];
+  const registerArgs = ['register', indexPath, '--json-stdin'];
   if (!needsPostBatchStamp) registerArgs.push('--stamp');
   if (strictFiles) registerArgs.push('--strict-files');
 
@@ -820,9 +840,9 @@ export async function runIngestCommand(argv) {
   }
 
   if (needsPostBatchStamp) {
-    const stampArgs = ['stamp', indexPath];
-    if (strictFiles) stampArgs.push('--strict-files');
-    await runFactCheckLedger(factCheckCli, stampArgs);
+    const validateArgs = ['validate', indexPath, '--stamp'];
+    if (strictFiles) validateArgs.push('--strict-files');
+    await runFactCheckLedger(factCheckCli, validateArgs);
   }
 
   const finalIndex = JSON.parse(fs.readFileSync(indexPath, 'utf8'));

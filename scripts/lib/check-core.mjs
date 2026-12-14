@@ -19,8 +19,8 @@ import {
 import { resolveUpstreamMetricRefs } from './quanti-metrics.mjs';
 import { validateRepairedLineageInSourceIndex } from './repaired-lineage.mjs';
 import { compileReportArtifacts } from './render-core.mjs';
-import { validateReportHtml } from './report-assembly.mjs';
-import { findRawHtmlInObject, validateWithContract } from './schema.mjs';
+import { findRawHtmlInObject, validateReportHtml } from './report-assembly.mjs';
+import { validateWithContract } from './schema.mjs';
 import {
   SAFE_SOURCE_ID_RE,
   addNumericTokensFromString,
@@ -61,8 +61,9 @@ const STALE_SELF_HANDOFF_CODES = new Set([
   'origin_hash_mismatch',
   'origin_bytes_mismatch',
   'origin_file_absent',
-  'verified_analysis_artifact_hash_mismatch',
-  'verified_analysis_artifact_missing',
+  'artifact_hash_mismatch',
+  'artifact_missing',
+  'artifact_empty',
   'audit_layer_hash_mismatch',
   'audit_layer_missing',
 ]);
@@ -340,8 +341,8 @@ function buildRegisteredNumberPool({
       isVerifiedAnalysis: src?.audit_layer?.mode === 'verified_analysis',
       contractVersion: siContractVersion,
     }).value === 'unverified_summary') continue;
-    if (src?.coverage?.counts && typeof src.coverage.counts === 'object') {
-      for (const val of Object.values(src.coverage.counts)) {
+    if (src?.meta?.counts && typeof src.meta.counts === 'object') {
+      for (const val of Object.values(src.meta.counts)) {
         if (typeof val === 'number') registered.add(String(val));
       }
     }
@@ -461,7 +462,7 @@ async function registerVerifiedAnalysisHandoff({
   }));
 
   const roleText = `已验证定性分析报告（${spec?.meta?.method_name || 'planners-quali-box'}）`;
-  const methodTag = spec?.method ? `planners-quali-box/v3:${spec.method}` : 'planners-quali-box/v3';
+  const methodTag = spec?.method ? `planners-quali-box/v4:${spec.method}` : 'planners-quali-box/v4';
 
   const manifest = {
     contract_version: 'verified-analysis/1.0.0',
@@ -472,7 +473,7 @@ async function registerVerifiedAnalysisHandoff({
     method: methodTag,
     source_index: toPosixRelative(runDir, sourceIndexPath),
     derived_from_sources: derivedFromSources,
-    analysis_artifacts: manifestArtifacts,
+    artifacts: manifestArtifacts,
     counts: {
       evidence_entries: stats.evidence_entries,
       approved_claims: stats.approved_claims,
@@ -489,26 +490,43 @@ async function registerVerifiedAnalysisHandoff({
     path: toPosixRelative(indexDir, abs),
   }));
 
+  const regEntry = {
+    source_id: handoffId,
+    origin: { path: toPosixRelative(sourceRoot, reportMdPath) },
+    provenance: provenanceCeiling,
+    coverage: {
+      status: 'full',
+      read_scope: null,
+      reason: null,
+      impact_if_incomplete: null,
+    },
+    audit_layer: {
+      mode: 'verified_analysis',
+      path: toPosixRelative(indexDir, manifestPath),
+      method: methodTag,
+      artifacts: indexArtifacts,
+      derived_from_sources: derivedFromSources,
+    },
+    meta: {
+      kind: 'document',
+      role: roleText,
+      counts: manifest.counts,
+    },
+    ...(staleSelfIds.length > 0 ? { replaces: staleSelfIds } : {}),
+  };
+
   const factCheckCli = resolveFactCheckCli();
   const regArgs = [
     'ledger', 'register', sourceIndexPath,
-    '--id', handoffId,
-    '--path', toPosixRelative(sourceRoot, reportMdPath),
-    '--kind', 'document',
-    '--role', roleText,
-    '--provenance', provenanceCeiling,
-    '--mode', 'verified_analysis',
-    '--audit-path', toPosixRelative(indexDir, manifestPath),
-    '--audit-method', methodTag,
-    '--analysis-artifacts', JSON.stringify(indexArtifacts),
-    '--derived-from-sources', JSON.stringify(derivedFromSources),
-    '--counts', JSON.stringify(manifest.counts),
-    ...(staleSelfIds.length > 0 ? ['--replace-ids', JSON.stringify(staleSelfIds)] : []),
+    '--json-stdin',
     '--stamp',
     ...(strictFiles ? ['--strict-files'] : []),
   ];
 
-  const regRes = await invokeFactCheck(regArgs, { cliPath: factCheckCli });
+  const regRes = await invokeFactCheck(regArgs, {
+    cliPath: factCheckCli,
+    stdin: JSON.stringify(regEntry),
+  });
   if (regRes.status !== 0) {
     return {
       ok: false,
@@ -525,7 +543,7 @@ async function registerVerifiedAnalysisHandoff({
     provenance: provenanceCeiling,
     manifest_path: manifestPath,
     derived_from_sources: derivedFromSources,
-    analysis_artifacts: manifestArtifacts.map((a) => a.path),
+    artifacts: manifestArtifacts.map((a) => a.path),
     index_sha256: regJson?.index_sha256 ?? null,
   };
 }

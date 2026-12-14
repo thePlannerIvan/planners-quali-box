@@ -1536,10 +1536,11 @@ function deterministicSlugKey(value) {
 }
 
 function formatPercentage(numerator, denominator) {
-  if (!denominator) return { value: 0, display: '0%' };
+  if (!denominator) return { value: 0, ratio: 0, display: '0%' };
+  const ratio = Number((numerator / denominator).toFixed(6));
   const pct = Math.round((numerator / denominator) * 1000) / 10;
   const display = Number.isInteger(pct) ? `${pct}%` : `${pct.toFixed(1)}%`;
-  return { value: pct, display };
+  return { value: pct, ratio, display };
 }
 
 function extractLabels(rawValue) {
@@ -1607,6 +1608,7 @@ function summarizeFieldDistribution(records, corpusById, fieldName, { includeUnc
         label: bucket.label,
         count: bucket.count,
         denominator,
+        ratio: pct.ratio,
         percentage: pct.value,
         percentage_display: pct.display,
         sample_record_ids: bucket.sample_record_ids,
@@ -1768,6 +1770,7 @@ async function cmdAggregate(argv) {
         countsObj[col] = {
           count: cell.count,
           denominator: rBucket.total,
+          ratio: pct.ratio,
           percentage: pct.value,
           percentage_display: pct.display,
           sample_record_ids: cell.sample_record_ids,
@@ -1822,6 +1825,7 @@ async function cmdAggregate(argv) {
       label: cat.label,
       numerator: cat.count,
       denominator: cat.denominator,
+      ratio: cat.ratio,
       percentage: cat.percentage,
       filter: filterDesc,
       generation: generationDesc,
@@ -1845,6 +1849,7 @@ async function cmdAggregate(argv) {
           label: `${rk} × ${col}`,
           numerator: cell.count,
           denominator: cell.denominator,
+          ratio: cell.ratio,
           percentage: cell.percentage,
           filter: `${filterDesc}; ${crossField}=${rk}`,
           generation: generationDesc,
@@ -1866,6 +1871,7 @@ async function cmdAggregate(argv) {
         label: `${dimDist.field}: ${cat.label}`,
         numerator: cat.count,
         denominator: cat.denominator,
+        ratio: cat.ratio,
         percentage: cat.percentage,
         filter: dimFilterDesc,
         generation: dimGenDesc,

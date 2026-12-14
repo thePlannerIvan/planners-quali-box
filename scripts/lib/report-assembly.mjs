@@ -7,7 +7,7 @@
  * Cross-repo parity test: _maintenance/test_shared_primitives_parity.mjs
  */
 /**
- * Local single-file HTML report assembly and offline contract validation.
+ * Local single-file HTML report assembly, raw-HTML injection guard, and offline contract validation.
  */
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -313,4 +313,57 @@ export function validateReportHtml(html, {
       requires: (requires ?? []).length,
     },
   };
+}
+
+/**
+ * Detect raw HTML/SVG tags embedded in structured JSON text fields (e.g. `<div>`, `<p>`, `<script>`, `<br/>`, `</span>`).
+ * Plain mathematical/arrow/placeholder prose (`n < 50`, `A < B`, `对比 <BrandA> 与 <BrandB>`) is never flagged.
+ */
+const KNOWN_HTML_TAGS = [
+  'a', 'abbr', 'address', 'applet', 'area', 'article', 'aside', 'audio',
+  'b', 'base', 'bdi', 'bdo', 'blink', 'blockquote', 'body', 'br', 'button',
+  'canvas', 'caption', 'center', 'circle', 'cite', 'code', 'col', 'colgroup',
+  'data', 'datalist', 'dd', 'defs', 'del', 'details', 'dfn', 'dialog', 'div', 'dl', 'dt',
+  'ellipse', 'em', 'embed',
+  'fieldset', 'figcaption', 'figure', 'font', 'footer', 'foreignobject', 'form', 'frame', 'frameset',
+  'g', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'head', 'header', 'hgroup', 'hr', 'html',
+  'i', 'iframe', 'img', 'input', 'ins',
+  'kbd',
+  'label', 'legend', 'li', 'line', 'lineargradient', 'link',
+  'main', 'map', 'mark', 'marquee', 'math', 'menu', 'meta', 'meter',
+  'nav', 'noscript',
+  'object', 'ol', 'optgroup', 'option', 'output',
+  'p', 'param', 'path', 'picture', 'polygon', 'polyline', 'pre', 'progress',
+  'q',
+  'radialgradient', 'rect', 'rp', 'rt', 'ruby',
+  's', 'samp', 'script', 'search', 'section', 'select', 'slot', 'small', 'source', 'span', 'stop', 'strong', 'style', 'sub', 'summary', 'sup', 'svg',
+  'table', 'tbody', 'td', 'template', 'text', 'textarea', 'tfoot', 'th', 'thead', 'time', 'title', 'tr', 'track', 'tspan',
+  'u', 'ul', 'use',
+  'var', 'video',
+  'wbr',
+].join('|');
+
+const RAW_HTML_TAG_RE = new RegExp(
+  `<\\/?(?:${KNOWN_HTML_TAGS})(?=[\\s/>])[^<>]*>|<!--[\\s\\S]*?-->`,
+  'i',
+);
+
+export function findRawHtmlInObject(node, at = '$', hits = []) {
+  if (typeof node === 'string') {
+    const match = node.match(RAW_HTML_TAG_RE);
+    if (match) {
+      hits.push({ path: at, tag: match[0].slice(0, 60) });
+    }
+    return hits;
+  }
+  if (Array.isArray(node)) {
+    node.forEach((item, idx) => findRawHtmlInObject(item, `${at}[${idx}]`, hits));
+    return hits;
+  }
+  if (node && typeof node === 'object') {
+    for (const [key, val] of Object.entries(node)) {
+      findRawHtmlInObject(val, `${at}.${key}`, hits);
+    }
+  }
+  return hits;
 }

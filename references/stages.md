@@ -45,7 +45,7 @@
 ### 阶段 1：研究设计与入库规范化
 
 1. **明确问题与分层**：定义主问题、辅问题、核心概念、排除范围、预期决策，以及覆盖品牌、角色、时间、互动层级与少数信号的抽样分层。
-2. **运行入库建台账（含脏导出`修复溯源（Repaired Lineage）`）**：编写最小 `corpus-config.json`（见 [references/06-script-routing.md](06-script-routing.md)），执行 `node "<Q>/scripts/quali.mjs" ingest corpus-config.json WORK_DIR`，生成带稳定 `record_id`（与文件级 `source_id` 分离）的 `normalized-corpus.jsonl` 及经 `planners-fact-check` 校验的`来源台账（Source Index）`（`source-index.json`，契约 `source-index/3.0.0`）。
+2. **运行入库建台账（含脏导出`修复溯源（Repaired Lineage）`）**：编写最小 `corpus-config.json`（见 [references/06-script-routing.md](06-script-routing.md)），执行 `node "<Q>/scripts/quali.mjs" ingest corpus-config.json WORK_DIR`，生成带稳定 `record_id`（与文件级 `source_id` 分离）的 `normalized-corpus.jsonl` 及经 `planners-fact-check` 校验的`来源台账（Source Index）`（`source-index.json`，契约 `source-index/4.0.0`）。
    - 若原始导出存在结构破损，先运行确定性修复脚本产出工作文件与 `repair-log.md`（记录增删行号、去重块映射与逐行还原规则），并在 `corpus-config.json` 中配置 `repaired_from: { path, script, log, summary }`：未改动原件保持在 `origin` 中作为 `source` 并记录原件 SHA-256，绝不标为 `excluded`。
    - **上游定量反向入箱与声明式切片（`Quanti → Quali` / 往返钻取）**：承接上游 `planners-quanti-box` 运行目录时，改走 `quali.mjs ingest --from-quanti-analysis <quanti-run-dir> WORK_DIR`（支持可重复 `--where` 切片；完整参数、哈希/血统校验与 `exploratory_upstream_segment` 盲区透传规则见 [references/06-script-routing.md](06-script-routing.md) 与 `ingest --help`）。切片自动锁 `partial` 与精确总分母盲区，往返钻取写出全新的不可变 `analysis-dataset.jsonl`，绝不覆写任何前轮快照。
    - 若通过常规 `corpus-config.json` 承接已带 `record_id` 的`分析底表（Analysis Dataset）`，原样继承既有 `record_id` 与全部原始列/上游派生列。

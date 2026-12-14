@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Hardening regression suite for planners-quali-box (Ticket #02):
- *  - Slice 1: source-index/3.0.0 migration & weakest-link provenance ceiling
+ *  - Slice 1: source-index/4.0.0 migration & weakest-link provenance ceiling
  *  - Slice 2: Verbatim quote traceability (no dropped short segments) & closed redaction whitelist
  *  - Slice 3: Single-pass anti-injection HTML report assembly
  *  - Slice 4: Deterministic dual-format (.md + .html) byte/SHA-256 gate
@@ -22,8 +22,8 @@ import { CliExit } from './lib/cli-args.mjs';
 import { invokeFactCheck } from './lib/fact-check-client.mjs';
 import { collectBoundMetricIds, computeProvenanceCeiling, containsMetricToken } from './lib/check-core.mjs';
 import { compileReportArtifacts, humanizeProvenance } from './lib/render-core.mjs';
-import { assembleReport, CANONICAL_WATERMARK, validateReportHtml } from './lib/report-assembly.mjs';
-import { findRawHtmlInObject, validateWithContract } from './lib/schema.mjs';
+import { assembleReport, CANONICAL_WATERMARK, findRawHtmlInObject, validateReportHtml } from './lib/report-assembly.mjs';
+import { validateWithContract } from './lib/schema.mjs';
 import { parseDelimited } from './lib/ingest-core.mjs';
 import {
   validateEvidenceAgainstCorpus,
@@ -317,10 +317,10 @@ async function createMinimalRun(baseDir, {
 }
 
 // ===========================================================================
-// Slice 1: source-index/3.0.0 migration & weakest-link provenance ceiling
+// Slice 1: source-index/4.0.0 migration & weakest-link provenance ceiling
 // ===========================================================================
 
-test('Slice 1: ingest emits source-index/3.0.0, accepts source/unverified_summary, and rejects legacy 2.1.0 & raw verified_derived', async (t) => {
+test('Slice 1: ingest emits source-index/4.0.0, accepts source/unverified_summary, and rejects legacy 2.1.0 & raw verified_derived', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-s1-ingest-'));
   t.after(() => rmDir(dir));
 
@@ -340,20 +340,20 @@ test('Slice 1: ingest emits source-index/3.0.0, accepts source/unverified_summar
     return p;
   };
 
-  // Valid 3.0.0 source
+  // Valid 4.0.0 source
   const outSource = path.join(dir, 'out-source');
   const rSource = await runCli(['ingest', writeCfg('cfg-source', 'source'), outSource], { cwd: dir });
   assert.equal(rSource.status, 0, `source ingest failed: ${rSource.stderr}`);
   const idx = JSON.parse(fs.readFileSync(path.join(outSource, 'source-index.json'), 'utf8'));
-  assert.equal(idx.contract_version, 'source-index/3.0.0');
+  assert.equal(idx.contract_version, 'source-index/4.0.0');
   assert.equal(idx.sources[0].provenance, 'source');
 
-  // Valid 3.0.0 unverified_summary
+  // Valid 4.0.0 unverified_summary
   const outSummary = path.join(dir, 'out-summary');
   const rSummary = await runCli(['ingest', writeCfg('cfg-summary', 'unverified_summary'), outSummary], { cwd: dir });
   assert.equal(rSummary.status, 0, `unverified_summary ingest failed: ${rSummary.stderr}`);
   const idxSum = JSON.parse(fs.readFileSync(path.join(outSummary, 'source-index.json'), 'utf8'));
-  assert.equal(idxSum.contract_version, 'source-index/3.0.0');
+  assert.equal(idxSum.contract_version, 'source-index/4.0.0');
   assert.equal(idxSum.sources[0].provenance, 'unverified_summary');
 
   // Reject legacy 2.1.0 enums & raw verified_derived
@@ -363,7 +363,7 @@ test('Slice 1: ingest emits source-index/3.0.0, accepts source/unverified_summar
   }
 });
 
-test('Slice 1: report-spec schema enforces 3.0.0 provenance enum and render displays 3.0.0 Chinese labels cleanly', async (t) => {
+test('Slice 1: report-spec schema enforces 4.0.0 provenance enum and render displays 4.0.0 Chinese labels cleanly', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-s1-render-'));
   t.after(() => rmDir(dir));
 
@@ -383,7 +383,7 @@ test('Slice 1: report-spec schema enforces 3.0.0 provenance enum and render disp
     { source_id: 'notes-clue', label: 'AI 摘要线索', provenance: 'unverified_summary', coverage: 'full', record_count: 3, evidence_role: 'consumer_spontaneous' },
   ];
   const compiled = compileReportArtifacts({ spec: multiProvSpec, evidenceDoc, claimsDoc, metricsDoc });
-  assert.equal(compiled.ok, true, `3.0.0 provenance render failed: ${JSON.stringify(compiled.failures)}`);
+  assert.equal(compiled.ok, true, `4.0.0 provenance render failed: ${JSON.stringify(compiled.failures)}`);
   assert.ok(compiled.mdOutput.includes('原始输入'));
   assert.ok(compiled.mdOutput.includes('核验分析产物'));
   assert.ok(compiled.mdOutput.includes('无原件摘要'));
@@ -398,19 +398,15 @@ test('Slice 1: report-spec schema enforces 3.0.0 provenance enum and render disp
     assert.ok(errs.length > 0, `report-spec.schema.json MUST reject legacy provenance="${legacy}"`);
   }
 
-  // Graceful read-only display fallback for legacy 2.1.0 provenance values & direct weakest-link ceiling checks
+  // Strict 4.0.0 provenance labels & weakest-link ceiling (2.1.0 legacy enum mapping retired)
   assert.equal(humanizeProvenance('source'), '原始输入');
   assert.equal(humanizeProvenance('verified_derived'), '核验分析产物');
   assert.equal(humanizeProvenance('unverified_summary'), '无原件摘要');
-  assert.equal(humanizeProvenance('primary'), '原始输入');
-  assert.equal(humanizeProvenance('secondary'), '原始输入');
-  assert.equal(humanizeProvenance('press'), '原始输入');
-  assert.equal(humanizeProvenance('summary'), '无原件摘要');
   assert.equal(computeProvenanceCeiling([]), null);
   assert.equal(computeProvenanceCeiling(['source']), 'verified_derived');
   assert.equal(computeProvenanceCeiling(['source', 'verified_derived']), 'verified_derived');
   assert.equal(computeProvenanceCeiling(['source', 'unverified_summary']), 'unverified_summary');
-  assert.equal(computeProvenanceCeiling(['primary', 'summary']), 'unverified_summary');
+  assert.equal(computeProvenanceCeiling(['primary', 'summary']), null);
 });
 
 test('Slice 1: check issues verified_derived for clean source (+ excludes unread/excluded from derived_from_sources), and weakest-link NEVER issues verified_derived when mixed with unverified_summary', async (t) => {
@@ -892,12 +888,12 @@ test('Slice 5: validateMetrics checks ALL numbers in scalar tokens, fixes 0.01 v
   const fpPart = validateMetrics({
     schema_version: '2.0',
     metrics: [
-      { metric_id: 'p1', kind: 'ratio', label: '权重A', numerator: 0.1, denominator: 0.3, partition_id: 'fp-part', filter: 'all', generation: 'calc', report_tokens: ['33.3%'] },
-      { metric_id: 'p2', kind: 'ratio', label: '权重B', numerator: 0.2, denominator: 0.3, partition_id: 'fp-part', filter: 'all', generation: 'calc', report_tokens: ['66.7%'] },
-      { metric_id: 'q1', kind: 'ratio', label: '段1', numerator: 0.1, denominator: 1.0, partition_id: 'fp-one', filter: 'all', generation: 'calc', report_tokens: ['10%'] },
-      { metric_id: 'q2', kind: 'ratio', label: '段2', numerator: 0.1, denominator: 1.0, partition_id: 'fp-one', filter: 'all', generation: 'calc', report_tokens: ['10%'] },
-      { metric_id: 'q3', kind: 'ratio', label: '段3', numerator: 0.1, denominator: 1.0, partition_id: 'fp-one', filter: 'all', generation: 'calc', report_tokens: ['10%'] },
-      { metric_id: 'q4', kind: 'ratio', label: '段4', numerator: 0.7, denominator: 1.0, partition_id: 'fp-one', filter: 'all', generation: 'calc', report_tokens: ['70%'] },
+      { metric_id: 'p1', kind: 'ratio', label: '权重A', numerator: 0.1, denominator: 0.3, percentage: 33.3, ratio: 0.333333, partition_id: 'fp-part', filter: 'all', generation: 'calc', report_tokens: ['33.3%'] },
+      { metric_id: 'p2', kind: 'ratio', label: '权重B', numerator: 0.2, denominator: 0.3, percentage: 66.7, ratio: 0.666667, partition_id: 'fp-part', filter: 'all', generation: 'calc', report_tokens: ['66.7%'] },
+      { metric_id: 'q1', kind: 'ratio', label: '段1', numerator: 0.1, denominator: 1.0, percentage: 10, ratio: 0.1, partition_id: 'fp-one', filter: 'all', generation: 'calc', report_tokens: ['10%'] },
+      { metric_id: 'q2', kind: 'ratio', label: '段2', numerator: 0.1, denominator: 1.0, percentage: 10, ratio: 0.1, partition_id: 'fp-one', filter: 'all', generation: 'calc', report_tokens: ['10%'] },
+      { metric_id: 'q3', kind: 'ratio', label: '段3', numerator: 0.1, denominator: 1.0, percentage: 10, ratio: 0.1, partition_id: 'fp-one', filter: 'all', generation: 'calc', report_tokens: ['10%'] },
+      { metric_id: 'q4', kind: 'ratio', label: '段4', numerator: 0.7, denominator: 1.0, percentage: 70, ratio: 0.7, partition_id: 'fp-one', filter: 'all', generation: 'calc', report_tokens: ['70%'] },
     ],
   });
   assert.deepEqual(fpPart.errors, [], `IEEE-754 partition sum should NOT false-positive, got ${JSON.stringify(fpPart.errors)}`);

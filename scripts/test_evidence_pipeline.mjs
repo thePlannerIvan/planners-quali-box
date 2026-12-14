@@ -25,7 +25,7 @@ function run(script, args, expectedStatus = 0) {
 }
 
 try {
-  // 1. quali.mjs ingest -> normalized-corpus.jsonl + source-index/3.0.0
+  // 1. quali.mjs ingest -> normalized-corpus.jsonl + source-index/4.0.0
   const preparedDir = path.join(temp, 'prepared');
   run('quali.mjs', ['ingest', fixture('corpus-config.json'), preparedDir]);
   const prepared = fs.readFileSync(path.join(preparedDir, 'normalized-corpus.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
@@ -33,8 +33,8 @@ try {
     throw new Error('quali ingest did not preserve stable logical record_id and file-level source_id');
   }
   const preparedSourceIndex = JSON.parse(fs.readFileSync(path.join(preparedDir, 'source-index.json'), 'utf8'));
-  if (preparedSourceIndex.contract_version !== 'source-index/3.0.0') {
-    throw new Error(`expected contract_version source-index/3.0.0, got ${preparedSourceIndex.contract_version}`);
+  if (preparedSourceIndex.contract_version !== 'source-index/4.0.0') {
+    throw new Error(`expected contract_version source-index/4.0.0, got ${preparedSourceIndex.contract_version}`);
   }
   if (preparedSourceIndex.sources[0]?.provenance !== 'source') {
     throw new Error(`expected explicit source provenance, got ${preparedSourceIndex.sources[0]?.provenance}`);
@@ -91,7 +91,7 @@ try {
     run('quali.mjs', ['ingest', cfgPath, outDir]);
     const idxPath = path.join(outDir, 'source-index.json');
     const idx = JSON.parse(fs.readFileSync(idxPath, 'utf8'));
-    if (idx.contract_version !== 'source-index/3.0.0') throw new Error(`${status}: expected 3.0.0`);
+    if (idx.contract_version !== 'source-index/4.0.0') throw new Error(`${status}: expected 4.0.0`);
     if (idx.sources[0]?.provenance !== prov) throw new Error(`${status}: expected provenance ${prov}`);
     if (idx.sources[0]?.coverage?.read_scope !== scopeRead) throw new Error(`${status}: expected read_scope ${scopeRead}`);
     const spot = idx.blind_spots?.[0];
@@ -116,7 +116,7 @@ try {
   run('quali.mjs', ['render', runDir]);
   run('quali.mjs', ['check', runDir, '--no-register-handoff']);
 
-  // Also verify quali.mjs check passes with non-full (partial) source-index/3.0.0 after re-rendering blind spots
+  // Also verify quali.mjs check passes with non-full (partial) source-index/4.0.0 after re-rendering blind spots
   fs.copyFileSync(path.join(temp, 'out-partial', 'source-index.json'), path.join(runDir, 'source-index.json'));
   run('quali.mjs', ['render', runDir]);
   run('quali.mjs', ['check', runDir, '--no-register-handoff']);

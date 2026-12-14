@@ -50,7 +50,7 @@ node evals/run.mjs
 每个完整 Case 输出到独立目录：
 
 - `corpus-profile.md`（`数据体检`与对话`方案确认（Plan Sign-off）`范围记录）
-- `normalized-corpus.jsonl`、`analysis-dataset.jsonl`（全量编码场景下的每轮不可变`分析底表（Analysis Dataset）`快照，含 `prepack/expand` 产出时的 `cluster-audit.md`）与校验通过的`来源台账（Source Index）`（`source-index.json`，契约 `source-index/3.0.0`）
+- `normalized-corpus.jsonl`、`analysis-dataset.jsonl`（全量编码场景下的每轮不可变`分析底表（Analysis Dataset）`快照，含 `prepack/expand` 产出时的 `cluster-audit.md`）与校验通过的`来源台账（Source Index）`（`source-index.json`，契约 `source-index/4.0.0`）
 - `evidence-index.json`、`claim-ledger.json`、`metrics-ledger.json`、`report-spec.json`
 - 同源 `report.md` 与离线单文件 `report.html`
 - `verified-analysis.json`（由 `quali.mjs check` 自动写出并登记至台账）

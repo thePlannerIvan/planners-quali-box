@@ -7,11 +7,13 @@
  * Cross-repo parity test: _maintenance/test_shared_primitives_parity.mjs
  */
 /**
- * 修复溯源（Repaired Lineage）契约模块（零外部依赖）。
+ * 修复溯源（Repaired Lineage）契约模块（零外部依赖，适配 source-index/4.0.0）。
  *
- * 在不新增第四级来源等级（Provenance）、不改写 source-index/3.0.0 核心语义的前提下：
+ * 在不新增第四级来源等级（Provenance）、不污染 planners-fact-check 薄内核的前提下：
  * - 将未改动脏原件锁定在 origin（provenance: "source" + 原件 SHA-256，绝不标为 excluded/unread）；
- * - 在 audit_layer.analysis_artifacts[] 与 anchors[] 挂链可复现修复工作文件、修复脚本与强制 repair-log.md 的相对路径、SHA-256 与转换摘要（严禁往 audit_layer.anchor_marks 塞入 JSON）。
+ * - 在 audit_layer.artifacts[] 挂链可复现修复工作文件、修复脚本与强制非空（non_empty: true）的 repair-log.md；
+ * - 在开放 meta（meta.repaired_from 与 meta.anchors[]）记录修复摘要与锚点（严禁往 audit_layer.anchor_marks 塞入 JSON）；
+ * - 由分析箱自持三角色完整性、防原地篡改与防另行标为 excluded/unread 校验。
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -164,16 +166,44 @@ export function buildRepairedAuditArtifacts(repairedInfo, outputDir) {
       role: REPAIR_ARTIFACT_ROLES.LOG,
       path: toPosixRelative(outputDir, repairedInfo.logPath),
       sha256: repairedInfo.logSha256,
+      non_empty: true,
     },
   ];
+}
+
+export function buildRepairedAnchors(repairedInfo, baseDir) {
+  return [
+    {
+      kind: REPAIR_ANCHOR_KINDS.WORKING_FILE,
+      value: toPosixRelative(baseDir, repairedInfo.workingPath),
+      note: repairedInfo.summary,
+    },
+    {
+      kind: REPAIR_ANCHOR_KINDS.SCRIPT,
+      value: toPosixRelative(baseDir, repairedInfo.scriptPath),
+    },
+    {
+      kind: REPAIR_ANCHOR_KINDS.LOG,
+      value: toPosixRelative(baseDir, repairedInfo.logPath),
+    },
+  ];
+}
+
+export function buildRepairedMeta(repairedInfo, baseDir) {
+  return {
+    summary: repairedInfo.summary,
+    working_file: toPosixRelative(baseDir, repairedInfo.workingPath),
+    script: toPosixRelative(baseDir, repairedInfo.scriptPath),
+    log: toPosixRelative(baseDir, repairedInfo.logPath),
+  };
 }
 
 export function hasRepairedLineageSignal(source) {
   if (!source || typeof source !== 'object') return false;
   if (source.audit_layer?.mode === 'verified_analysis') return false;
   if (
-    Array.isArray(source.audit_layer?.analysis_artifacts)
-    && source.audit_layer.analysis_artifacts.some(
+    Array.isArray(source.audit_layer?.artifacts)
+    && source.audit_layer.artifacts.some(
       (a) => a && typeof a === 'object' && REPAIR_ROLE_SET.has(a.role),
     )
   ) {
@@ -182,20 +212,25 @@ export function hasRepairedLineageSignal(source) {
   if (typeof source.audit_layer?.method === 'string' && /repaired_from\s*:/i.test(source.audit_layer.method)) {
     return true;
   }
-  if (
-    Array.isArray(source.anchors)
-    && source.anchors.some((a) => a && typeof a === 'object' && REPAIR_ANCHOR_SET.has(a.kind))
-  ) {
-    return true;
+  if (source.meta && typeof source.meta === 'object' && !Array.isArray(source.meta)) {
+    if (source.meta.repaired_from && typeof source.meta.repaired_from === 'object') {
+      return true;
+    }
+    if (
+      Array.isArray(source.meta.anchors)
+      && source.meta.anchors.some((a) => a && typeof a === 'object' && REPAIR_ANCHOR_SET.has(a.kind))
+    ) {
+      return true;
+    }
   }
   return false;
 }
 
 /**
- * 门禁校验：验证 source-index.json 中所有带修复溯源（repaired_from）来源的完整性：
+ * 门禁校验：验证 source-index/4.0.0 中所有带修复溯源（repaired_from）来源的完整性：
  * - 未改动原件必须保持 provenance="source"、非 excluded/unread、磁盘存在且与 origin.sha256 / derived_from_sha256 一致；
- * - audit_layer.analysis_artifacts[] 必须包含修复工作文件、修复脚本、非空 repair-log.md 及精确 SHA-256 与转换摘要；
- * - 禁止将同一未改动脏原件另行登记为 excluded/unread。
+ * - audit_layer.artifacts[] 必须包含修复工作文件、修复脚本、非空 repair-log.md 及精确 SHA-256 与转换摘要；
+ * - 禁止原地修改原件，并禁止将同一未改动脏原件另行登记为 excluded/unread。
  */
 export function validateRepairedLineageInSourceIndex(sourceIndexDoc, sourceIndexPath) {
   const errors = [];
@@ -220,7 +255,7 @@ export function validateRepairedLineageInSourceIndex(sourceIndexDoc, sourceIndex
   }) => {
     const art = artifacts.find((a) => a && typeof a === 'object' && a.role === role);
     if (!art || isBlank(art.path)) {
-      errors.push({ code: missingCode, message: `${where} audit_layer.analysis_artifacts 缺少必填 ${label} (${role})` });
+      errors.push({ code: missingCode, message: `${where} audit_layer.artifacts 缺少必填 ${label} (${role})` });
       return null;
     }
     const absArt = path.resolve(indexDir, art.path);
@@ -297,14 +332,16 @@ export function validateRepairedLineageInSourceIndex(sourceIndexDoc, sourceIndex
       }
     }
 
-    if (typeof s.audit_layer?.method !== 'string' || !/repaired_from:\s*\S+/i.test(s.audit_layer.method)) {
+    const hasMethodSummary = typeof s.audit_layer?.method === 'string' && /repaired_from:\s*\S+/i.test(s.audit_layer.method);
+    const hasMetaSummary = typeof s.meta?.repaired_from?.summary === 'string' && !isBlank(s.meta.repaired_from.summary);
+    if (!hasMethodSummary && !hasMetaSummary) {
       errors.push({
         code: 'repaired_summary_missing',
-        message: `${where} audit_layer.method 缺少非空 repaired_from 转换摘要`,
+        message: `${where} audit_layer.method 与 meta.repaired_from.summary 均缺少非空 repaired_from 转换摘要`,
       });
     }
 
-    const artifacts = Array.isArray(s.audit_layer?.analysis_artifacts) ? s.audit_layer.analysis_artifacts : [];
+    const artifacts = Array.isArray(s.audit_layer?.artifacts) ? s.audit_layer.artifacts : [];
     const workingRes = verifyArtifact({
       artifacts,
       role: REPAIR_ARTIFACT_ROLES.WORKING_FILE,

@@ -550,7 +550,7 @@ function loadAndVerifyQuantiSource(siDir, src, siContractVersion) {
     return { ok: false, errors };
   }
 
-  const resultsArt = findAnalysisResultsArtifact(src.audit_layer.analysis_artifacts);
+  const resultsArt = findAnalysisResultsArtifact(src.audit_layer.artifacts);
   if (!resultsArt || isBlank(resultsArt.path)) {
     pushErr(
       'upstream_metric_not_quanti',
@@ -636,7 +636,7 @@ function loadAndVerifyQuantiSource(siDir, src, siContractVersion) {
       );
       return { ok: false, errors };
     }
-    const manifestArt = findAnalysisResultsArtifact(manifestDoc?.analysis_artifacts);
+    const manifestArt = findAnalysisResultsArtifact(manifestDoc?.artifacts);
     if (manifestArt) {
       if (!isSafeRelativePath(manifestArt.path)) {
         pushErr(
@@ -691,7 +691,7 @@ function loadAndVerifyQuantiSource(siDir, src, siContractVersion) {
     return { ok: false, errors };
   }
 
-  // Provenance anti-laundering check (source-index/3.0.0)
+  // Provenance anti-laundering check (source-index/4.0.0)
   const lineage = inspectUpstreamLineage(siDir, src, siContractVersion);
   for (const m of lineage.hashMismatches) pushErr('upstream_metric_hash_mismatch', m);
   for (const m of lineage.integrityErrors) pushErr('upstream_metric_integrity_error', m);

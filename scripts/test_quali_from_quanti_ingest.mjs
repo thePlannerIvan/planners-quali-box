@@ -15,8 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { runQualiCli } from './quali.mjs';
 import { CliExit } from './lib/cli-args.mjs';
 import { invokeFactCheck } from './lib/fact-check-client.mjs';
-import { runQuantiCli } from '../../planners-quanti-box/scripts/quanti.mjs';
-import { CliExit as QuantiCliExit } from '../../planners-quanti-box/scripts/lib/cli-args.mjs';
+import { parseDelimited } from './lib/ingest-core.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
@@ -60,261 +59,191 @@ async function runQuali(args, { cwd = ROOT } = {}) {
   }
 }
 
-async function runQuanti(args, { cwd = ROOT } = {}) {
-  const prevCwd = process.cwd();
-  const targetCwd = cwd ? path.resolve(cwd) : null;
-  if (targetCwd && targetCwd !== prevCwd) process.chdir(targetCwd);
-  try {
-    const res = await runQuantiCli(args);
-    return {
-      status: res?.code ?? 0,
-      stdout: res?.stdout !== undefined && res?.stdout !== null && res.stdout !== '' ? `${res.stdout}\n` : '',
-      stderr: res?.stderr !== undefined && res?.stderr !== null && res.stderr !== '' ? `${res.stderr}\n` : '',
-    };
-  } catch (err) {
-    if (err instanceof QuantiCliExit) {
-      return {
-        status: err.code,
-        stdout: err.stdout !== null ? `${err.stdout}\n` : '',
-        stderr: err.stderr !== null ? `${err.stderr}\n` : '',
-      };
-    }
-    return {
-      status: 1,
-      stdout: '',
-      stderr: `${err?.message || String(err)}\n`,
-    };
-  } finally {
-    if (targetCwd && targetCwd !== prevCwd) process.chdir(prevCwd);
-  }
-}
-
-function makeQuantiPlanAndSpec(runDir, {
-  contextId = 'xhs-notes-study',
-  classificationEnabled = false,
-  exploratoryClaim = false,
-} = {}) {
-  const plan = {
-    schema_version: '1.0',
-    context_id: contextId,
-    tier: 'standard',
-    decision_question: '不同分层笔记在互动表现上是否存在差异？',
-    decision_context: {
-      known: ['拥有标准化笔记样本'],
-      unknown: ['缺少投放成本字段'],
-    },
-    primary_method: 'descriptive-comparative',
-    secondary_methods: [],
-    classification_enabled: classificationEnabled,
-    viability: { status: 'ok', fatal_override_approved: false, fork_scope: null },
-    dedup_policy: { entity_key: null, policy: 'none' },
-    metric_contracts: [
-      {
-        contract_id: 'note-count',
-        observation_unit: '笔记',
-        definition: '样本笔记数',
-        denominator: null,
-        allowed_uses: ['规模描述'],
-        forbidden_uses: ['因果推断'],
-      },
-      {
-        contract_id: 'avg-likes',
-        observation_unit: '笔记',
-        definition: '平均点赞数',
-        denominator: '样本笔记数',
-        allowed_uses: ['描述对比'],
-        forbidden_uses: ['因果推断'],
-      },
-    ],
-    planned_views: [
-      { view_id: 'brand-likes-bar', relation: '品牌与平均点赞对比', status: 'keep', omission_reason: null },
-    ],
-    confirmation_scope: '用户已确认基于当前样本做描述性对比与行级分层回写，不做因果推断。',
-  };
-  fs.writeFileSync(path.join(runDir, 'plan.json'), JSON.stringify(plan, null, 2), 'utf8');
-
-  const spec = {
-    schema_version: '3.1',
-    context_id: contextId,
-    title: '小红书笔记定量分层分析',
-    subtitle: '用于 Quanti -> Quali 反向交接测试。',
-    tier: 'standard',
-    confirmation_scope: '用户已确认基于当前样本做描述性对比与行级分层回写，不做因果推断。',
-    meta: { 样本规模: '{{metric:total_notes}}' },
-    metrics: {
-      total_notes: { result_id: 'total_notes', format: 'number', digits: 0, unit: '篇' },
-      avg_likes: { result_id: 'avg_likes', format: 'number', digits: 0, unit: '赞' },
-    },
-    facts: [
-      {
-        fact_id: 'f-scale',
-        type: 'fact',
-        robustness_status: 'verified',
-        title: '样本规模与均值概览',
-        text: '共纳入 {{metric:total_notes}}，平均点赞为 {{metric:avg_likes}}。',
-        result_refs: ['total_notes', 'avg_likes', 'brand_likes_series'],
-        source: '规范化笔记样本',
-        limitations: ['样本量较小'],
-      },
-    ],
-    judgments: [
-      {
-        judgment_id: 'j-scale',
-        title: '当前样本呈现分层互动差异，建议交接定性箱深挖内容机制',
-        fact_refs: ['f-scale'],
-        result_refs: ['total_notes', 'avg_likes'],
-        interpretation: '样本均值达到 {{metric:avg_likes}}，需结合定性内容结构进一步验证。',
-        decision_change: '暂缓全量调整策略，待定性深挖后复核。',
-        counterevidence: ['样本仅 {{metric:total_notes}}，单条波动影响大。'],
-        limitation: '仅反映当前描述性样本，不证明因果关系。',
-        claim_status: exploratoryClaim ? 'exploratory' : 'conditional',
-        action_status: 'data-needed',
-        action: '交接定性箱开展内容结构解码后再评估策略动作。',
-      },
-    ],
-    hero: {
-      judgment_id: 'j-scale',
-      eyebrow: 'DECISION REPORT',
-      answer: '当前共纳入 {{metric:total_notes}}，均值 {{metric:avg_likes}}，需定性解码后再决策。',
-      evidence: ['样本量 {{metric:total_notes}}，平均点赞 {{metric:avg_likes}}。'],
-      kpis: [
-        { label: '样本规模', metric: 'total_notes', note: '全量入库' },
-        { label: '平均点赞', metric: 'avg_likes', note: '描述均值' },
-      ],
-      conclusions: [{ judgment_id: 'j-scale', summary: '待定性深挖复核。', target: 'sec-scale' }],
-    },
-    sections: [
-      {
-        id: 'sec-scale',
-        judgment_id: 'j-scale',
-        nav: '分层概览',
-        lede: '核对样本规模与各品牌平均点赞。',
-        charts: [
-          {
-            view_id: 'brand-likes-bar',
-            type: 'bar',
-            kicker: 'LIKES',
-            title: '各品牌平均点赞对比',
-            reading_guide: '比较两品牌平均点赞柱长差异。',
-            result_refs: ['avg_likes'],
-            data_ref: 'brand_likes_series',
-            source: '规范化笔记样本',
-            denominator: '全部样本笔记',
-            note: '仅作描述性对比。',
-          },
-        ],
-      },
-    ],
-    methodology: [{ title: '方法与确认范围', content: ['方案确认已锁定仅做描述性对比。'] }],
-  };
-  fs.writeFileSync(path.join(runDir, 'report-spec.json'), JSON.stringify(spec, null, 2), 'utf8');
+function coerceScalarCell(val) {
+  if (typeof val !== 'string') return val;
+  const trimmed = val.trim();
+  if (/^[+-]?\d+(?:\.\d+)?$/.test(trimmed)) return Number(trimmed);
+  return val;
 }
 
 async function buildLiveQuantiRun(baseDir, {
   csvText,
   contextId = 'xhs-notes-study',
   emitDerived = true,
-  derivedBodyJs = null,
+  derivedRowsFn = null,
   partialCoverage = false,
   classificationAudit = null,
-  exploratoryClaim = false,
 } = {}) {
   const rawDir = path.join(baseDir, 'quanti-raw');
   const runDir = path.join(baseDir, 'quanti-run');
   fs.mkdirSync(rawDir, { recursive: true });
-  fs.mkdirSync(path.join(runDir, 'work'), { recursive: true });
+  fs.mkdirSync(runDir, { recursive: true });
 
   const csvPath = path.join(rawDir, 'notes.csv');
   fs.writeFileSync(csvPath, csvText, 'utf8');
 
-  const profilePath = path.join(runDir, 'data-profile.json');
-  const inspRes = await runQuanti(['inspect', csvPath, '--output', profilePath], { cwd: baseDir });
-  assert.equal(inspRes.status, 0, `quanti inspect failed: ${inspRes.stderr}`);
-  const profile = JSON.parse(fs.readFileSync(profilePath, 'utf8'));
-
-  const normArgs = [
-    'normalize', csvPath,
-    '--output', runDir,
-    '--source-snapshot', profile.snapshot.sha256,
-    '--provenance', 'source',
-  ];
-  if (partialCoverage) {
-    normArgs.push(
-      '--coverage', 'partial',
-      '--read-scope', '2026年Q1前6条样本笔记',
-      '--gap-scope', '2026年Q2及之后大促期笔记尚未导出',
-      '--reason', 'Q1阶段性截断导出',
-      '--impact', '大促期流量波动未纳入定量分层均值',
-    );
-  }
-  const normRes = await runQuanti(normArgs, { cwd: baseDir });
-  assert.equal(normRes.status, 0, `quanti normalize failed: ${normRes.stderr}`);
-
-  makeQuantiPlanAndSpec(runDir, {
-    contextId,
-    classificationEnabled: Boolean(classificationAudit),
-    exploratoryClaim,
+  const parsedCsv = parseDelimited(csvText, ',');
+  const baseRows = parsedCsv.records.map((rec) => {
+    const { __logical_row: rowNo, ...rest } = rec;
+    const coerced = {};
+    for (const [k, v] of Object.entries(rest)) coerced[k] = coerceScalarCell(v);
+    return {
+      record_id: `notes__row-${rowNo}`,
+      source_id: 'notes',
+      source_row: rowNo,
+      ...coerced,
+    };
   });
 
-  if (classificationAudit) {
-    const baseRows = readJsonl(path.join(runDir, 'analysis-dataset.jsonl'));
-    const auditDoc = typeof classificationAudit === 'function'
-      ? classificationAudit(baseRows.map((r) => r.record_id))
-      : classificationAudit;
-    fs.writeFileSync(path.join(runDir, 'classification-audit.json'), JSON.stringify(auditDoc, null, 2), 'utf8');
+  const baseDatasetPath = path.join(runDir, 'analysis-dataset.jsonl');
+  fs.writeFileSync(baseDatasetPath, `${baseRows.map((r) => JSON.stringify(r)).join('\n')}\n`, 'utf8');
+
+  let activeDatasetRel = 'analysis-dataset.jsonl';
+  let activeDatasetPath = baseDatasetPath;
+  let derivedColumns = [];
+  let exploratoryColumns = [];
+
+  if (emitDerived) {
+    const defaultDerived = (rows) => rows.map((r) => ({
+      record_id: r.record_id,
+      viral_tier: Number(r.likes) >= 1200 ? 'top_5pct' : (Number(r.likes) >= 700 ? 'mid_tier' : 'baseline'),
+      eng_rate: Number((Number(r.saves) / Number(r.likes)).toFixed(4)),
+      is_vip: Number(r.likes) >= 1200,
+      score_bucket: Number(r.likes) >= 1200 ? 5 : 2,
+    }));
+    const derivedPatches = (derivedRowsFn ?? defaultDerived)(baseRows);
+    const patchById = new Map(derivedPatches.map((p) => [p.record_id, p]));
+    const derivedColSet = new Set();
+    const enrichedRows = baseRows.map((row) => {
+      const patch = patchById.get(row.record_id) ?? {};
+      for (const k of Object.keys(patch)) {
+        if (k !== 'record_id') derivedColSet.add(k);
+      }
+      return { ...row, ...patch };
+    });
+    derivedColumns = [...derivedColSet];
+    activeDatasetRel = 'enriched-dataset.jsonl';
+    activeDatasetPath = path.join(runDir, activeDatasetRel);
+    fs.writeFileSync(activeDatasetPath, `${enrichedRows.map((r) => JSON.stringify(r)).join('\n')}\n`, 'utf8');
+
+    if (classificationAudit) {
+      const auditDoc = typeof classificationAudit === 'function'
+        ? classificationAudit(baseRows.map((r) => r.record_id))
+        : classificationAudit;
+      fs.writeFileSync(path.join(runDir, 'classification-audit.json'), JSON.stringify(auditDoc, null, 2), 'utf8');
+      if (auditDoc?.status === 'exploratory') {
+        if (typeof auditDoc.target_column === 'string') {
+          exploratoryColumns = [auditDoc.target_column];
+        } else {
+          const auditLabels = new Set();
+          for (const round of auditDoc.review_rounds ?? []) {
+            for (const row of round.sampled_rows ?? []) {
+              if (typeof row.initial_label === 'string') auditLabels.add(row.initial_label);
+              if (typeof row.reviewed_label === 'string') auditLabels.add(row.reviewed_label);
+            }
+          }
+          exploratoryColumns = derivedColumns.filter((col) =>
+            enrichedRows.some((r) => typeof r[col] === 'string' && auditLabels.has(r[col])),
+          );
+        }
+      }
+    }
   }
 
-  const computeScript = path.join(runDir, 'work', 'compute_notes.mjs');
-  const defaultDerivedJs = `
-    fs.writeFileSync(
-      process.env.QUANTI_DERIVED_OUT,
-      rows.map((r) => JSON.stringify({
-        record_id: r.record_id,
-        viral_tier: r.likes >= 1200 ? 'top_5pct' : (r.likes >= 700 ? 'mid_tier' : 'baseline'),
-        eng_rate: Number((r.saves / r.likes).toFixed(4)),
-        is_vip: r.likes >= 1200,
-        score_bucket: r.likes >= 1200 ? 5 : 2,
-      })).join('\\n') + '\\n',
-    );
-  `;
-  fs.writeFileSync(computeScript, `
-import fs from 'node:fs';
-import path from 'node:path';
-const rows = fs.readFileSync(path.join(process.env.QUANTI_RUN_DIR, 'analysis-dataset.jsonl'), 'utf8')
-  .trim().split('\\n').map((l) => JSON.parse(l));
-${emitDerived ? (derivedBodyJs ?? defaultDerivedJs) : '// no derived columns emitted'}
-const avgLikes = Math.round(rows.reduce((s, r) => s + Number(r.likes || 0), 0) / rows.length);
-const byBrand = new Map();
-for (const r of rows) {
-  const b = r.brand || 'Unknown';
-  const cur = byBrand.get(b) || { sum: 0, n: 0 };
-  cur.sum += Number(r.likes || 0);
-  cur.n += 1;
-  byBrand.set(b, cur);
-}
-fs.writeFileSync(process.env.QUANTI_OUT, JSON.stringify({
-  schema_version: '3.1',
-  input: { transformation_version: 'wave2-q2q-v1' },
-  results: {
-    total_notes: { contract_id: 'note-count', kind: 'scalar', value: rows.length },
-    avg_likes: { contract_id: 'avg-likes', kind: 'scalar', value: avgLikes },
-    brand_likes_series: {
-      contract_id: 'avg-likes',
-      kind: 'series',
-      value: [...byBrand.entries()].map(([label, v]) => ({ label, value: Math.round(v.sum / v.n) })),
+  const avgLikes = Math.round(baseRows.reduce((s, r) => s + Number(r.likes || 0), 0) / baseRows.length);
+  const resultsPath = path.join(runDir, 'analysis-results.json');
+  fs.writeFileSync(resultsPath, JSON.stringify({
+    schema_version: '3.1',
+    input: { transformation_version: 'wave2-q2q-v4' },
+    results: {
+      total_notes: { contract_id: 'note-count', kind: 'scalar', value: baseRows.length },
+      avg_likes: { contract_id: 'avg-likes', kind: 'scalar', value: avgLikes },
     },
-  },
-}, null, 2));
-`, 'utf8');
+  }, null, 2), 'utf8');
 
-  const compRes = await runQuanti(['compute', '--script', computeScript, '--run-dir', runDir], { cwd: baseDir });
-  assert.equal(compRes.status, 0, `quanti compute failed:\n${compRes.stdout}\n${compRes.stderr}`);
-  const rendRes = await runQuanti(['render', runDir], { cwd: baseDir });
-  assert.equal(rendRes.status, 0, `quanti render failed:\n${rendRes.stdout}\n${rendRes.stderr}`);
-  const chkRes = await runQuanti(['check', runDir, '--stage', 'final', '--json'], { cwd: baseDir });
-  assert.equal(chkRes.status, 0, `quanti check --stage final failed:\n${chkRes.stdout}\n${chkRes.stderr}`);
+  const reportPath = path.join(runDir, 'analysis-report.md');
+  fs.writeFileSync(reportPath, `# 小红书笔记定量分层分析 (${contextId})\n\n共纳入 ${baseRows.length} 篇，平均点赞 ${avgLikes}。\n`, 'utf8');
 
-  return { runDir, rawDir, csvPath, checkReport: JSON.parse(chkRes.stdout) };
+  const sourceId = `quanti-${contextId}`;
+  const artifacts = [
+    { role: 'analysis_results', path: 'analysis-results.json', sha256: sha256File(resultsPath) },
+    { role: 'report_markdown', path: 'analysis-report.md', sha256: sha256File(reportPath) },
+    {
+      role: 'analysis_dataset',
+      path: activeDatasetRel,
+      sha256: sha256File(activeDatasetPath),
+      row_count: baseRows.length,
+      derived_columns: derivedColumns,
+      exploratory_columns: exploratoryColumns,
+    },
+  ];
+  const manifestPath = path.join(runDir, 'verified-analysis.json');
+  fs.writeFileSync(manifestPath, JSON.stringify({
+    contract_version: 'verified-analysis/1.0.0',
+    source_id: sourceId,
+    report_path: 'analysis-report.md',
+    kind: 'document',
+    role: '小红书笔记定量分层分析（已验证定量分析）',
+    method: 'planners-quanti-box/v4',
+    source_index: 'source-index.json',
+    derived_from_sources: ['notes'],
+    artifacts,
+  }, null, 2), 'utf8');
+
+  const siPath = path.join(runDir, 'source-index.json');
+  assert.equal((await invokeFactCheck(['ledger', 'init', siPath, '--source-root', '..'])).status, 0);
+  const regEntries = [
+    {
+      source_id: 'notes',
+      origin: { path: 'quanti-raw/notes.csv' },
+      provenance: 'source',
+      coverage: partialCoverage
+        ? {
+            status: 'partial',
+            read_scope: '2026年Q1前6条样本笔记',
+            reason: 'Q1阶段性截断导出',
+            impact_if_incomplete: '大促期流量波动未纳入定量分层均值',
+          }
+        : { status: 'full', read_scope: null, reason: null, impact_if_incomplete: null },
+      audit_layer: {
+        mode: 'normalized_table',
+        path: 'analysis-dataset.jsonl',
+        method: 'planners-quanti-box/quanti-normalize',
+      },
+      meta: { kind: 'workbook', role: '原始社媒笔记表' },
+      ...(partialCoverage
+        ? {
+            blind_spot: {
+              source_id: 'notes',
+              gap_scope: '2026年Q2及之后大促期笔记尚未导出',
+              reason: 'Q1阶段性截断导出',
+              impact: '大促期流量波动未纳入定量分层均值',
+            },
+          }
+        : {}),
+    },
+    {
+      source_id: sourceId,
+      origin: { path: 'quanti-run/analysis-report.md' },
+      provenance: 'verified_derived',
+      coverage: { status: 'full', read_scope: null, reason: null, impact_if_incomplete: null },
+      audit_layer: {
+        mode: 'verified_analysis',
+        path: 'verified-analysis.json',
+        method: 'planners-quanti-box/v4',
+        artifacts: artifacts.map(({ role, path: artPath, sha256 }) => ({ role, path: artPath, sha256 })),
+        derived_from_sources: ['notes'],
+      },
+      meta: { kind: 'document', role: '小红书笔记定量分层分析（已验证定量分析）' },
+    },
+  ];
+  const regRes = await invokeFactCheck(
+    ['ledger', 'register', siPath, '--json-stdin', '--stamp', '--strict-files'],
+    { stdin: JSON.stringify(regEntries) },
+  );
+  assert.equal(regRes.status, 0, `quanti fixture ledger register failed:\n${regRes.stderr}\n${regRes.stdout}`);
+
+  return { runDir, rawDir, csvPath };
 }
 
 test('Slice 1: ingest --help documents reverse intake flags, and ingest --from-quanti-analysis / --quanti-run ingests live enriched & base Quanti runs preserving record_id, raw_meta, lineage, blind_spots, and full corpus toolkit compatibility', async (t) => {
@@ -425,13 +354,15 @@ test('Slice 1: ingest --help documents reverse intake flags, and ingest --from-q
   assert.deepEqual(fcVal.json.warnings, []);
 
   const siDoc = JSON.parse(fs.readFileSync(siPath, 'utf8'));
-  assert.equal(siDoc.contract_version, 'source-index/3.0.0');
+  assert.equal(siDoc.contract_version, 'source-index/4.0.0');
   assert.equal(siDoc.sources.length, 1);
   assert.equal(siDoc.sources[0].source_id, 'quanti-xhs-notes-study');
   assert.equal(siDoc.sources[0].provenance, 'verified_derived');
   assert.equal(siDoc.sources[0].audit_layer.mode, 'verified_analysis');
   assert.equal(siDoc.sources[0].coverage.status, 'full');
-  assert.equal(siDoc.sources[0].coverage.counts.logical_records, 6);
+  assert.equal(siDoc.sources[0].meta.counts.logical_records, 6);
+  assert.equal(siDoc.sources[0].meta.evidence_role, 'consumer_spontaneous');
+  assert.ok(Array.isArray(siDoc.sources[0].meta.anchors) && siDoc.sources[0].meta.anchors.length === 2);
   assert.ok(
     siDoc.blind_spots.some((b) => b.gap_scope.includes('2026年Q2及之后大促期笔记尚未导出')),
     'must inherit upstream Quanti blind_spots[]',
@@ -521,19 +452,14 @@ test('Slice 2: repeatable --where col=val1,val2 (AND across flags, OR across com
     csvText,
     contextId: 'slice-where-study',
     emitDerived: true,
-    derivedBodyJs: `
-      fs.writeFileSync(
-        process.env.QUANTI_DERIVED_OUT,
-        rows.map((r, i) => JSON.stringify({
-          record_id: r.record_id,
-          viral_tier: r.likes >= 1200 ? 'top_5pct' : (r.likes >= 700 ? 'mid_tier' : 'baseline'),
-          is_vip: r.likes >= 1200,
-          score_bucket: r.likes >= 1200 ? 5 : (r.likes >= 700 ? 3 : 1),
-          opt_flag: i === 3 ? null : 'ok',
-          tags: r.likes >= 1200 ? ['high_save', 'verified_hit'] : ['ordinary'],
-        })).join('\\n') + '\\n',
-      );
-    `,
+    derivedRowsFn: (rows) => rows.map((r, i) => ({
+      record_id: r.record_id,
+      viral_tier: Number(r.likes) >= 1200 ? 'top_5pct' : (Number(r.likes) >= 700 ? 'mid_tier' : 'baseline'),
+      is_vip: Number(r.likes) >= 1200,
+      score_bucket: Number(r.likes) >= 1200 ? 5 : (Number(r.likes) >= 700 ? 3 : 1),
+      opt_flag: i === 3 ? null : 'ok',
+      tags: Number(r.likes) >= 1200 ? ['high_save', 'verified_hit'] : ['ordinary'],
+    })),
     partialCoverage: true,
   });
 
@@ -587,9 +513,9 @@ test('Slice 2: repeatable --where col=val1,val2 (AND across flags, OR across com
     srcEntry.coverage.read_scope,
     'viral_tier in [top_5pct, mid_tier] AND brand in [BrandA] AND is_vip in [true] AND score_bucket in [5.0] (2/6 records)',
   );
-  assert.equal(srcEntry.coverage.counts.logical_records, 2);
-  assert.equal(srcEntry.coverage.counts.upstream_total_records, 6);
-  assert.equal(srcEntry.coverage.counts.excluded_records, 4);
+  assert.equal(srcEntry.meta.counts.logical_records, 2);
+  assert.equal(srcEntry.meta.counts.upstream_total_records, 6);
+  assert.equal(srcEntry.meta.counts.excluded_records, 4);
   assert.ok(srcEntry.coverage.reason && srcEntry.coverage.impact_if_incomplete);
 
   const sliceSpot = siDoc.blind_spots.find((b) => b.gap_scope.includes('4/6 records excluded'));
@@ -698,25 +624,21 @@ test('Slice 3: upstream exploratory_columns propagates exploratory_upstream_segm
     csvText,
     contextId: 'exploratory-cls-study',
     emitDerived: true,
-    exploratoryClaim: true,
     classificationAudit: (rids) => makeDowngradedClassificationAudit(rids),
-    derivedBodyJs: `
+    derivedRowsFn: (rows) => {
       const labels = ['测评', '种草', '测评', '种草'];
-      fs.writeFileSync(
-        process.env.QUANTI_DERIVED_OUT,
-        rows.map((r, i) => JSON.stringify({
-          record_id: r.record_id,
-          content_type: labels[i],
-          viral_tier: r.likes >= 1400 ? 'top_5pct' : 'baseline',
-          eng_rate: Number((r.saves / r.likes).toFixed(4)),
-        })).join('\\n') + '\\n',
-      );
-    `,
+      return rows.map((r, i) => ({
+        record_id: r.record_id,
+        content_type: labels[i],
+        viral_tier: Number(r.likes) >= 1400 ? 'top_5pct' : 'baseline',
+        eng_rate: Number((Number(r.saves) / Number(r.likes)).toFixed(4)),
+      }));
+    },
   });
 
   // Verify Quanti indeed marked content_type as exploratory_columns
   const vaDoc = JSON.parse(fs.readFileSync(path.join(quanti.runDir, 'verified-analysis.json'), 'utf8'));
-  const dsArt = vaDoc.analysis_artifacts.find((a) => a.role === 'analysis_dataset');
+  const dsArt = vaDoc.artifacts.find((a) => a.role === 'analysis_dataset');
   assert.deepEqual(dsArt.exploratory_columns, ['content_type']);
 
   // 3a. --where hits exploratory column -> emits BOTH slice and exploratory_upstream_segment blind spots
@@ -941,55 +863,86 @@ test('Slice 4a: 3-hop Quali -> Quanti -> Quali round-trip preserves original rec
   const q1Chk = await runQuali(['check', q1RunDir, '--strict-files'], { cwd: tmp });
   assert.equal(q1Chk.status, 0, `Quali #1 check failed:\n${q1Chk.stdout}\n${q1Chk.stderr}`);
 
-  // Hop 2: Quanti consumes Quali #1 via --from-quali-analysis, enriches with viral_tier & eng_rate
+  // Hop 2: Quanti consumes Quali #1 via fact-check import-analysis, enriches with viral_tier & eng_rate
   const quantiDir = path.join(tmp, 'quanti-hop2');
-  fs.mkdirSync(path.join(quantiDir, 'work'), { recursive: true });
-  const inspRes = await runQuanti(['inspect', q1DatasetPath, '--output', path.join(quantiDir, 'data-profile.json')], { cwd: tmp });
-  assert.equal(inspRes.status, 0, inspRes.stderr);
-  const q2Prof = JSON.parse(fs.readFileSync(path.join(quantiDir, 'data-profile.json'), 'utf8'));
-  const normRes = await runQuanti([
-    'normalize',
-    '--from-quali-analysis', q1RunDir,
-    '--output', quantiDir,
-    '--source-snapshot', q2Prof.snapshot.sha256,
-  ], { cwd: tmp });
-  assert.equal(normRes.status, 0, `Quanti normalize --from-quali-analysis failed:\n${normRes.stdout}\n${normRes.stderr}`);
-
-  makeQuantiPlanAndSpec(quantiDir, { contextId: 'hop2-quanti-enrich' });
-  const hop2Script = path.join(quantiDir, 'work', 'enrich_hop2.mjs');
-  fs.writeFileSync(hop2Script, `
-import fs from 'node:fs';
-import path from 'node:path';
-const rows = fs.readFileSync(path.join(process.env.QUANTI_RUN_DIR, 'analysis-dataset.jsonl'), 'utf8')
-  .trim().split('\\n').map((l) => JSON.parse(l));
-fs.writeFileSync(
-  process.env.QUANTI_DERIVED_OUT,
-  rows.map((r) => JSON.stringify({
-    record_id: r.record_id,
-    viral_tier: Number(r.likes) >= 1200 ? 'top_5pct' : 'baseline',
-    eng_rate: Number((Number(r.saves) / Number(r.likes)).toFixed(4)),
-  })).join('\\n') + '\\n',
-);
-const avgLikes = Math.round(rows.reduce((s, r) => s + Number(r.likes), 0) / rows.length);
-fs.writeFileSync(process.env.QUANTI_OUT, JSON.stringify({
-  schema_version: '3.1',
-  input: { transformation_version: 'hop2-v1' },
-  results: {
-    total_notes: { contract_id: 'note-count', kind: 'scalar', value: rows.length },
-    avg_likes: { contract_id: 'avg-likes', kind: 'scalar', value: avgLikes },
-    brand_likes_series: {
-      contract_id: 'avg-likes',
-      kind: 'series',
-      value: [{ label: 'top_5pct', value: 1450 }, { label: 'baseline', value: 550 }],
+  fs.mkdirSync(quantiDir, { recursive: true });
+  const q1Rows = readJsonl(q1DatasetPath);
+  const hop2Rows = q1Rows.map((r) => {
+    const likes = Number(r.raw_meta?.likes ?? r.likes);
+    const saves = Number(r.raw_meta?.saves ?? r.saves);
+    return {
+      ...r,
+      likes,
+      saves,
+      viral_tier: likes >= 1200 ? 'top_5pct' : 'baseline',
+      eng_rate: Number((saves / likes).toFixed(4)),
+    };
+  });
+  const hop2EnrichedPath = path.join(quantiDir, 'enriched-dataset.jsonl');
+  fs.writeFileSync(hop2EnrichedPath, `${hop2Rows.map((r) => JSON.stringify(r)).join('\n')}\n`, 'utf8');
+  const hop2ResultsPath = path.join(quantiDir, 'analysis-results.json');
+  fs.writeFileSync(hop2ResultsPath, JSON.stringify({
+    schema_version: '3.1',
+    input: { transformation_version: 'hop2-v4' },
+    results: {
+      total_notes: { contract_id: 'note-count', kind: 'scalar', value: hop2Rows.length },
+      avg_likes: { contract_id: 'avg-likes', kind: 'scalar', value: Math.round(hop2Rows.reduce((s, r) => s + r.likes, 0) / hop2Rows.length) },
     },
-  },
-}, null, 2));
-`, 'utf8');
-  assert.equal((await runQuanti(['compute', '--script', hop2Script, '--run-dir', quantiDir], { cwd: tmp })).status, 0);
-  assert.equal((await runQuanti(['render', quantiDir], { cwd: tmp })).status, 0);
-  const hop2Chk = await runQuanti(['check', quantiDir, '--stage', 'final', '--json'], { cwd: tmp });
-  assert.equal(hop2Chk.status, 0, `Quanti hop2 check failed:\n${hop2Chk.stdout}\n${hop2Chk.stderr}`);
-  const quantiEnrichedShaBefore = sha256File(path.join(quantiDir, 'enriched-dataset.jsonl'));
+  }, null, 2), 'utf8');
+  const hop2ReportPath = path.join(quantiDir, 'analysis-report.md');
+  fs.writeFileSync(hop2ReportPath, `# Hop 2 Quanti Enrich\n\n共纳入 ${hop2Rows.length} 条记录。\n`, 'utf8');
+
+  const hop2SiPath = path.join(quantiDir, 'source-index.json');
+  assert.equal((await invokeFactCheck(['ledger', 'init', hop2SiPath, '--source-root', '.'])).status, 0);
+  const hop2Imp = await invokeFactCheck(['ledger', 'import-analysis', hop2SiPath, '--from-analysis', q1RunDir, '--stamp', '--strict-files']);
+  assert.equal(hop2Imp.status, 0, `Hop 2 import-analysis from Quali #1 failed:\n${hop2Imp.stderr}\n${hop2Imp.stdout}`);
+  const hop2ImportedId = JSON.parse(hop2Imp.stdout).source_id;
+
+  const hop2Artifacts = [
+    { role: 'analysis_results', path: 'analysis-results.json', sha256: sha256File(hop2ResultsPath) },
+    { role: 'report_markdown', path: 'analysis-report.md', sha256: sha256File(hop2ReportPath) },
+    {
+      role: 'analysis_dataset',
+      path: 'enriched-dataset.jsonl',
+      sha256: sha256File(hop2EnrichedPath),
+      row_count: hop2Rows.length,
+      derived_columns: ['viral_tier', 'eng_rate'],
+      exploratory_columns: [],
+    },
+  ];
+  const hop2VaPath = path.join(quantiDir, 'verified-analysis.json');
+  fs.writeFileSync(hop2VaPath, JSON.stringify({
+    contract_version: 'verified-analysis/1.0.0',
+    source_id: 'quanti-hop2-quanti-enrich',
+    report_path: 'analysis-report.md',
+    kind: 'document',
+    role: '第二跳定量分层富化分析',
+    method: 'planners-quanti-box/v4',
+    source_index: 'source-index.json',
+    derived_from_sources: [hop2ImportedId],
+    artifacts: hop2Artifacts,
+  }, null, 2), 'utf8');
+  const hop2Reg = await invokeFactCheck(
+    ['ledger', 'register', hop2SiPath, '--json-stdin', '--stamp', '--strict-files'],
+    {
+      stdin: JSON.stringify({
+        source_id: 'quanti-hop2-quanti-enrich',
+        origin: { path: 'analysis-report.md' },
+        provenance: 'verified_derived',
+        coverage: { status: 'full', read_scope: null, reason: null, impact_if_incomplete: null },
+        audit_layer: {
+          mode: 'verified_analysis',
+          path: 'verified-analysis.json',
+          method: 'planners-quanti-box/v4',
+          artifacts: hop2Artifacts.map(({ role, path: p, sha256 }) => ({ role, path: p, sha256 })),
+          derived_from_sources: [hop2ImportedId],
+        },
+        meta: { kind: 'document', role: '第二跳定量分层富化分析' },
+      }),
+    },
+  );
+  assert.equal(hop2Reg.status, 0, `Hop 2 ledger register failed:\n${hop2Reg.stderr}\n${hop2Reg.stdout}`);
+  const quantiEnrichedShaBefore = sha256File(hop2EnrichedPath);
 
   // Hop 3: Quali #2 drills down on viral_tier=top_5pct WITHOUT overriding prior qualitative fields
   const q2RunDir = path.join(tmp, 'q2-run');
@@ -1089,7 +1042,7 @@ test('Slice 4b: fail-fast security, integrity, schema, empty/missing text, unkno
   fs.cpSync(quanti.runDir, noDsDir, { recursive: true });
   const noDsVaPath = path.join(noDsDir, 'verified-analysis.json');
   const noDsVa = JSON.parse(fs.readFileSync(noDsVaPath, 'utf8'));
-  noDsVa.analysis_artifacts = noDsVa.analysis_artifacts.filter((a) => a.role !== 'analysis_dataset');
+  noDsVa.artifacts = noDsVa.artifacts.filter((a) => a.role !== 'analysis_dataset');
   fs.writeFileSync(noDsVaPath, JSON.stringify(noDsVa, null, 2), 'utf8');
   await assertFailsCleanly(
     ['ingest', '--from-quanti-analysis', noDsDir, path.join(tmp, 'out-no-ds')],
@@ -1105,8 +1058,8 @@ test('Slice 4b: fail-fast security, integrity, schema, empty/missing text, unkno
   fs.cpSync(quanti.runDir, travDir, { recursive: true });
   const travVaPath = path.join(travDir, 'verified-analysis.json');
   const travVa = JSON.parse(fs.readFileSync(travVaPath, 'utf8'));
-  travVa.analysis_artifacts.find((a) => a.role === 'analysis_dataset').path = '../outside-secret.jsonl';
-  travVa.analysis_artifacts.find((a) => a.role === 'analysis_dataset').sha256 = sha256File(outsideFile);
+  travVa.artifacts.find((a) => a.role === 'analysis_dataset').path = '../outside-secret.jsonl';
+  travVa.artifacts.find((a) => a.role === 'analysis_dataset').sha256 = sha256File(outsideFile);
   fs.writeFileSync(travVaPath, JSON.stringify(travVa, null, 2), 'utf8');
   await assertFailsCleanly(
     ['ingest', '--from-quanti-analysis', travDir, path.join(tmp, 'out-trav')],
@@ -1122,8 +1075,8 @@ test('Slice 4b: fail-fast security, integrity, schema, empty/missing text, unkno
   fs.symlinkSync(outsideFile, symPath);
   const symVaPath = path.join(symDir, 'verified-analysis.json');
   const symVa = JSON.parse(fs.readFileSync(symVaPath, 'utf8'));
-  symVa.analysis_artifacts.find((a) => a.role === 'analysis_dataset').path = 'escaped-link.jsonl';
-  symVa.analysis_artifacts.find((a) => a.role === 'analysis_dataset').sha256 = sha256File(outsideFile);
+  symVa.artifacts.find((a) => a.role === 'analysis_dataset').path = 'escaped-link.jsonl';
+  symVa.artifacts.find((a) => a.role === 'analysis_dataset').sha256 = sha256File(outsideFile);
   fs.writeFileSync(symVaPath, JSON.stringify(symVa, null, 2), 'utf8');
   await assertFailsCleanly(
     ['ingest', '--from-quanti-analysis', symDir, path.join(tmp, 'out-sym')],
@@ -1249,45 +1202,43 @@ test('Slice 4b: fail-fast security, integrity, schema, empty/missing text, unkno
   const ghostVaManifest = path.join(ghostHopDir, 'upstream-va.json');
   fs.writeFileSync(ghostVaManifest, JSON.stringify({ contract_version: 'verified-analysis/1.0.0', source_id: 'nested-va' }), 'utf8');
   fs.writeFileSync(ghostUpIdx, JSON.stringify({
-    contract_version: 'source-index/3.0.0',
+    contract_version: 'source-index/4.0.0',
     source_root: '.',
     index_sha256: null,
     sources: [{
       source_id: 'deep-raw',
       origin: { path: 'upstream-report.md', sha256: sha256File(ghostVaReport), bytes: fs.statSync(ghostVaReport).size },
-      kind: 'document',
-      role: 'deep raw',
       provenance: 'source',
       coverage: { status: 'full' },
       audit_layer: { mode: 'source_file' },
+      meta: { kind: 'document', role: 'deep raw' },
     }],
     blind_spots: [],
   }, null, 2), 'utf8');
-  assert.equal((await invokeFactCheck(['ledger', 'stamp', ghostUpIdx])).status, 0);
+  assert.equal((await invokeFactCheck(['ledger', 'validate', ghostUpIdx, '--stamp'])).status, 0);
   const ghostUpDoc = JSON.parse(fs.readFileSync(ghostUpIdx, 'utf8'));
   const ghostSourceRoot = path.resolve(ghostHopDir, ghostSi.source_root || '.');
   const ghostOriginRel = path.relative(ghostSourceRoot, ghostVaReport).split(path.sep).join('/');
   ghostSi.sources.push({
     source_id: 'nested-va',
     origin: { path: ghostOriginRel, sha256: sha256File(ghostVaReport), bytes: fs.statSync(ghostVaReport).size },
-    kind: 'document',
-    role: 'nested verified analysis',
     provenance: 'verified_derived',
     coverage: { status: 'full' },
     audit_layer: {
       mode: 'verified_analysis',
-      method: 'planners-quanti-box/v3',
+      method: 'planners-quanti-box/v4',
       path: 'upstream-va.json',
       sha256: sha256File(ghostVaManifest),
-      analysis_artifacts: [{ role: 'report_markdown', path: 'upstream-report.md', sha256: sha256File(ghostVaReport) }],
+      artifacts: [{ role: 'report_markdown', path: 'upstream-report.md', sha256: sha256File(ghostVaReport) }],
       derived_from_sources: ['deep-raw'],
       upstream_provenance: ['source'],
       upstream_source_index: { path: 'nested-missing-source-index.json', index_sha256: ghostUpDoc.index_sha256 },
     },
+    meta: { kind: 'document', role: 'nested verified analysis' },
   });
   ghostSi.index_sha256 = null;
   fs.writeFileSync(ghostSiPath, JSON.stringify(ghostSi, null, 2), 'utf8');
-  const stampGhost = await invokeFactCheck(['ledger', 'stamp', ghostSiPath]);
+  const stampGhost = await invokeFactCheck(['ledger', 'validate', ghostSiPath, '--stamp']);
   assert.equal(stampGhost.status, 0, stampGhost.stderr + stampGhost.stdout);
   const ghostVaPath = path.join(ghostHopDir, 'verified-analysis.json');
   const ghostVaDoc = JSON.parse(fs.readFileSync(ghostVaPath, 'utf8'));
@@ -1302,7 +1253,7 @@ test('Slice 4b: fail-fast security, integrity, schema, empty/missing text, unkno
     'missing nested upstream_source_index on disk',
   );
 
-  // 9b. Legacy provenance "primary" inside verified-analysis.json under source-index/3.0.0 MUST be rejected strictly (never mapped to "source")
+  // 9b. Legacy provenance "primary" inside verified-analysis.json under source-index/4.0.0 MUST be rejected strictly (never mapped to "source")
   const legacyManDir = path.join(tmp, 'quanti-legacy-man');
   fs.cpSync(quanti.runDir, legacyManDir, { recursive: true });
   const legacyManVaPath = path.join(legacyManDir, 'verified-analysis.json');
@@ -1315,12 +1266,12 @@ test('Slice 4b: fail-fast security, integrity, schema, empty/missing text, unkno
   if (legacySelf) legacySelf.audit_layer.sha256 = sha256File(legacyManVaPath);
   legacyManSi.index_sha256 = null;
   fs.writeFileSync(legacyManSiPath, JSON.stringify(legacyManSi, null, 2), 'utf8');
-  assert.equal((await invokeFactCheck(['ledger', 'stamp', legacyManSiPath])).status, 0);
+  assert.equal((await invokeFactCheck(['ledger', 'validate', legacyManSiPath, '--stamp'])).status, 0);
   await assertFailsCleanly(
     ['ingest', '--from-quanti-analysis', legacyManDir, path.join(tmp, 'out-legacy-man')],
     /verified_analysis_provenance_laundered.*primary/,
     path.join(tmp, 'out-legacy-man'),
-    'legacy provenance="primary" in verified-analysis.json under 3.0.0',
+    'legacy provenance="primary" in verified-analysis.json under 4.0.0',
   );
 
   // 10. --read-scope and --gap-scope MUST be rejected in --from-quanti-analysis mode (protect exact matched/total slice scopes!)
@@ -1360,14 +1311,17 @@ test('Slice 4b: fail-fast security, integrity, schema, empty/missing text, unkno
   const unvSi = path.join(unvQuantiDir, 'source-index.json');
   assert.equal((await invokeFactCheck(['ledger', 'init', unvSi, '--source-root', '..'])).status, 0);
   assert.equal((await invokeFactCheck([
-    'ledger', 'register', unvSi,
-    '--id', 'raw-summary',
-    '--path', 'raw/summary_notes.csv',
-    '--kind', 'workbook',
-    '--role', '无原件二手摘要表',
-    '--provenance', 'unverified_summary',
-    '--stamp', '--strict-files',
-  ])).status, 0);
+    'ledger', 'register', unvSi, '--json-stdin', '--stamp', '--strict-files',
+  ], {
+    stdin: JSON.stringify({
+      source_id: 'raw-summary',
+      origin: { path: 'raw/summary_notes.csv' },
+      provenance: 'unverified_summary',
+      coverage: { status: 'full', read_scope: null, reason: null, impact_if_incomplete: null },
+      audit_layer: { mode: 'source_file' },
+      meta: { kind: 'workbook', role: '无原件二手摘要表' },
+    }),
+  })).status, 0);
 
   const unvVa = path.join(unvQuantiDir, 'verified-analysis.json');
   const unvVaDoc = {
@@ -1376,10 +1330,10 @@ test('Slice 4b: fail-fast security, integrity, schema, empty/missing text, unkno
     report_path: 'analysis-report.md',
     kind: 'document',
     role: '基于无原件摘要的定量草稿',
-    method: 'planners-quanti-box/v3',
+    method: 'planners-quanti-box/v4',
     source_index: 'source-index.json',
     derived_from_sources: ['raw-summary'],
-    analysis_artifacts: [
+    artifacts: [
       { role: 'analysis_results', path: 'analysis-results.json', sha256: sha256File(unvRes) },
       { role: 'report_markdown', path: 'analysis-report.md', sha256: sha256File(unvRep) },
       { role: 'analysis_dataset', path: 'enriched-dataset.jsonl', sha256: sha256File(unvDs), row_count: 2, derived_columns: ['viral_tier'], exploratory_columns: [] },
@@ -1424,7 +1378,7 @@ test('Slice 4b: fail-fast security, integrity, schema, empty/missing text, unkno
   forgedSiDoc.source_root = path.relative(forgedVaDir, unvBase).split(path.sep).join('/');
   forgedSiDoc.index_sha256 = null;
   fs.writeFileSync(forgedSi, JSON.stringify(forgedSiDoc, null, 2), 'utf8');
-  assert.equal((await invokeFactCheck(['ledger', 'stamp', forgedSi, '--strict-files'])).status, 0);
+  assert.equal((await invokeFactCheck(['ledger', 'validate', forgedSi, '--stamp', '--strict-files'])).status, 0);
   await assertFailsCleanly(
     ['ingest', '--from-quanti-analysis', forgedVaDir, path.join(tmp, 'out-forged-va')],
     /verified_analysis_provenance_laundered|洗白|上限/,

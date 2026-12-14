@@ -43,7 +43,7 @@ description: 定性分析工具箱，面向社媒评论、访谈、开放题与�
 1. **`数据体检`与`方案确认（Plan Sign-off）`**（阶段 0）：按原生格式抽读异质样本（起始 6–12 条，按需扩展），识别结构破损与覆盖缺口，分离逻辑记录、`identity_status` 与 `evidence_role`；按「问题适配 × 证据适配」推荐 1 个主方法（默认 0 个、至多 2 个辅助镜头），在对话中亮明方案与不可回答边界后**暂停等待用户明确确认**。
    - **完成判据**：用户明确批准研究范围、主方法与边界（证据不足时提前对齐`按证据强度限定结论`口径），写入 `corpus-profile.md`。
 2. **入库、校准与语料编码**（阶段 1–2）：按 [references/06-script-routing.md](references/06-script-routing.md) 写 `corpus-config.json` 并运行 `quali.mjs ingest`（脏导出需清洗时配置 `repaired_from` 锁定未改动原件与 `repair-log.md`）；先做异质小样本编码本校准（同步定义主主题与多维结构化语义列）：`<=300` 条小语料直编，`>300` 条按 [references/stages.md](references/stages.md) 走四段式`聚类审计编码（Cluster-Audited Coding）`（`prepack` → 旗舰 `cluster-audit.md` 纯度审验与分流 → 30–50 行复核 → `expand` 100% 展开回写不可变 `analysis-dataset.jsonl`），再以 `corpus aggregate` 确定性生成 `metrics-ledger.json`。
-   - **完成判据**：全部逻辑记录具稳定 `record_id` 且 100% 保留于底表；非全量来源均已分离 `read_scope` 与 `gap_scope` 写入 `source-index.json`（`source-index/3.0.0`）。
+   - **完成判据**：全部逻辑记录具稳定 `record_id` 且 100% 保留于底表；非全量来源均已分离 `read_scope` 与 `gap_scope` 写入 `source-index.json`（`source-index/4.0.0`）。
 3. **方法专用推理与 9 项逆向审计**（阶段 3–4）：仅加载已确认的主方法参考（线上场域加读 [references/12-netnographic-conduct.md](references/12-netnographic-conduct.md)），建立 `evidence-index.json`、`claim-ledger.json` 与 `metrics-ledger.json`；按 [references/stages.md](references/stages.md) 阶段 4 逐条执行 9 项语义逆向审计（逐字回溯、独立来源、反证或检索留痕、强推断与因果动词校准、方法命名一致）。
    - **完成判据**：三份核心清单引用闭环，9 项语义逆向审计全部通过，未达标主张已降信、改写为假设或移除。
 4. **`单源编译（Single-source render）`、`门禁（Gate）`与视觉目检交付**（阶段 5–6）：按 [assets/report-style-guide.md](assets/report-style-guide.md) 编写遵循观察性短题纪律与`正文可读性规范`的纯结构化 `report-spec.json`，依次运行 `quali.mjs render` → `check` → `visual-smoke`；目检桌面 1440×900 纸白首屏、左侧轻目录、折展态、方法主图、水印安全边距、390px 移动端与打印 PDF 零异常后，在本地浏览器打开 `report.html` 交付。

@@ -1131,14 +1131,17 @@ test('Class 12: ingest --from-quanti-analysis + --where slicing invariants (matc
     const upSiPath = path.join(quantiDir, 'source-index.json');
     assert.equal((await invokeFactCheck(['ledger', 'init', upSiPath, '--source-root', '..'])).status, 0);
     assert.equal((await invokeFactCheck([
-      'ledger', 'register', upSiPath,
-      '--id', 'raw-notes',
-      '--path', 'raw/notes.csv',
-      '--kind', 'workbook',
-      '--role', '原始笔记数据',
-      '--provenance', 'source',
-      '--stamp', '--strict-files',
-    ])).status, 0);
+      'ledger', 'register', upSiPath, '--json-stdin', '--stamp', '--strict-files',
+    ], {
+      stdin: JSON.stringify({
+        source_id: 'raw-notes',
+        origin: { path: 'raw/notes.csv' },
+        provenance: 'source',
+        coverage: { status: 'full', read_scope: null, reason: null, impact_if_incomplete: null },
+        audit_layer: { mode: 'source_file' },
+        meta: { kind: 'workbook', role: '原始笔记数据' },
+      }),
+    })).status, 0);
 
     const vaPath = path.join(quantiDir, 'verified-analysis.json');
     fs.writeFileSync(vaPath, JSON.stringify({
@@ -1147,10 +1150,10 @@ test('Class 12: ingest --from-quanti-analysis + --where slicing invariants (matc
       report_path: 'analysis-report.md',
       kind: 'document',
       role: '属性测试已验证定量分析',
-      method: 'planners-quanti-box/v3',
+      method: 'planners-quanti-box/v4',
       source_index: 'source-index.json',
       derived_from_sources: ['raw-notes'],
-      analysis_artifacts: [
+      artifacts: [
         { role: 'analysis_results', path: 'analysis-results.json', sha256: resSha },
         { role: 'report_markdown', path: 'analysis-report.md', sha256: repSha },
         {

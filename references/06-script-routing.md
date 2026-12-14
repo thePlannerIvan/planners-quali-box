@@ -39,8 +39,8 @@
 }
 ```
 
-- **血统不变量**：沿用 `source-index/3.0.0` 三值 `来源等级（Provenance）`（`source` / `verified_derived` / `unverified_summary`），不新增第四级枚举；未改动脏原件始终登记在 `origin` 侧并保留 `provenance: "source"` 与原件 SHA-256，绝不将未改动原件标为 `excluded` 或 `unread`。
-- **审计挂链**：`dataset.path` 指向实际解析入库的修复工作文件；`audit_layer` 自动登记工作文件、修复脚本与 `repair-log.md` 的相对路径、SHA-256 与转换摘要。
+- **血统不变量**：沿用 `source-index/4.0.0` 三值 `来源等级（Provenance）`（`source` / `verified_derived` / `unverified_summary`），不新增第四级枚举；未改动脏原件始终登记在 `origin` 侧并保留 `provenance: "source"` 与原件 SHA-256，绝不将未改动原件标为 `excluded` 或 `unread`。
+- **审计挂链**：`dataset.path` 指向实际解析入库的修复工作文件；`audit_layer.artifacts[]` 自动登记工作文件、修复脚本与非空 `repair-log.md` 的相对路径与 SHA-256，修复血统元数据写入 `meta.repaired_from`。
 - **门禁校验**：`quali.mjs check`（及 `--strict-files`）核验原件存在性、原件/脚本/`repair-log.md`/工作文件 SHA-256 一致性，并硬拦截误标原件为 `excluded` 或缺日志的声明。
 
 ## 上游定量反向入箱（`--from-quanti-analysis` / `--quanti-run`）与声明式 `--where` 切片

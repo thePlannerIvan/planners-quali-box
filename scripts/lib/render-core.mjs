@@ -21,8 +21,8 @@ import {
 } from './dataset-snapshot.mjs';
 import { escHtml, escMdCell, humanizeEvidenceRole, renderCepMapSection, renderMethodSection } from './method-renderers.mjs';
 import { resolveUpstreamMetricRefs } from './quanti-metrics.mjs';
-import { assembleReport, CANONICAL_WATERMARK, writeVerifiedReportPair } from './report-assembly.mjs';
-import { findRawHtmlInObject, validateWithContract } from './schema.mjs';
+import { assembleReport, CANONICAL_WATERMARK, findRawHtmlInObject, writeVerifiedReportPair } from './report-assembly.mjs';
+import { validateWithContract } from './schema.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SKILL_DIR = path.resolve(HERE, '..', '..');
@@ -84,11 +84,6 @@ export const PROVENANCE_DISPLAY_MAP = {
   source: '原始输入',
   verified_derived: '核验分析产物',
   unverified_summary: '无原件摘要',
-  // Graceful read-only display fallback for legacy source-index/2.1.0 values
-  primary: '原始输入',
-  secondary: '原始输入',
-  press: '原始输入',
-  summary: '无原件摘要',
 };
 
 const COVERAGE_DISPLAY_MAP = {
@@ -537,7 +532,7 @@ export function compileReportArtifacts({
     ...(blindSpots.length
       ? [
           '### 未读盲区与覆盖缺口',
-          ...blindSpots.map((b) => `- [${b.source_id || '全局'}] ${b.gap_scope ?? b.scope}：原因 ${b.reason}；影响 ${b.impact}`),
+          ...blindSpots.map((b) => `- [${b.source_id || '全局'}] ${b.gap_scope}：原因 ${b.reason}；影响 ${b.impact}`),
           '',
         ]
       : []),
@@ -590,7 +585,7 @@ export function compileReportArtifacts({
     .join('\n');
 
   const blindSpotsHtml = blindSpots.length
-    ? `<p><b>未读盲区与覆盖缺口：</b></p><ul>${blindSpots.map((b) => `<li>[${escHtml(b.source_id || '全局')}] ${escHtml(b.gap_scope ?? b.scope)}（原因：${escHtml(b.reason)}；影响：${escHtml(b.impact)}）</li>`).join('')}</ul>`
+    ? `<p><b>未读盲区与覆盖缺口：</b></p><ul>${blindSpots.map((b) => `<li>[${escHtml(b.source_id || '全局')}] ${escHtml(b.gap_scope)}（原因：${escHtml(b.reason)}；影响：${escHtml(b.impact)}）</li>`).join('')}</ul>`
     : '';
 
   const limitationsHtml = `<ul>${spec.appendix.limitations.map((item) => `<li><b>局限：</b>${escHtml(item)}</li>`).join('')}${spec.appendix.next_steps.map((item) => `<li><b>下一步：</b>${escHtml(item)}</li>`).join('')}</ul>${blindSpotsHtml}`;

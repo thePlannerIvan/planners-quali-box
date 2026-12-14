@@ -193,10 +193,14 @@ test('ingest handles RFC-4180 CSV with embedded newlines, maps all canonical fie
 
   const idxPath = path.join(outDir, 'source-index.json');
   const idx = JSON.parse(fs.readFileSync(idxPath, 'utf8'));
-  assert.equal(idx.contract_version, 'source-index/3.0.0');
+  assert.equal(idx.contract_version, 'source-index/4.0.0');
   assert.match(idx.index_sha256, /^[a-f0-9]{64}$/);
-  assert.equal(idx.sources[0].coverage.counts.logical_records, 3);
-  assert.ok(idx.sources[0].coverage.counts.physical_lines > 3, 'physical_lines must exceed logical_records');
+  assert.equal(idx.sources[0].meta.counts.logical_records, 3);
+  assert.ok(idx.sources[0].meta.counts.physical_lines > 3, 'physical_lines must exceed logical_records');
+  assert.equal(idx.sources[0].meta.role, '社媒原始评论');
+  assert.equal(idx.sources[0].meta.kind, 'corpus');
+  assert.ok(Array.isArray(idx.sources[0].meta.anchors) && idx.sources[0].meta.anchors.length >= 2);
+  assert.equal(idx.sources[0].coverage.counts, undefined, 'passive counts must live under meta, not coverage');
 
   const val = await runFactCheck(['ledger', 'validate', idxPath, '--strict-files']);
   assert.equal(val.status, 0, `fact-check ledger validate failed:\n${val.stdout}\n${val.stderr}`);
@@ -904,15 +908,17 @@ test('corpus aggregate validates record_ids, computes single/multi-label counts,
   // Pre-seed metrics-ledger.json with an unrelated metric to verify incremental merge
   const ledgerPath = path.join(dir, 'metrics-ledger.json');
   fs.writeFileSync(ledgerPath, JSON.stringify({
-    schema_version: '1.0',
+    schema_version: '2.0',
     metrics: [{
       metric_id: 'existing-custom',
       label: '既有手动指标',
       numerator: 1,
       denominator: 5,
+      percentage: 20,
+      ratio: 0.2,
       filter: 'manual test',
       generation: 'manual',
-      report_tokens: ['1/5'],
+      report_tokens: ['1/5', '20%'],
     }],
   }, null, 2));
 
@@ -949,14 +955,60 @@ test('corpus aggregate validates record_ids, computes single/multi-label counts,
   assert.equal(singleJson.cross_tab.cells.BrandB.counts.lightweight.count, 1);
   assert.equal(singleJson.cross_tab.cells.BrandB.counts.price_barrier.count, 1);
 
-  // Emitted metrics-ledger.json preserves existing metric AND passes validateMetrics()!
+  // Emitted metrics-ledger.json preserves existing metric, materializes explicit percentage & ratio on every ratio metric, AND passes validateMetrics()!
   const ledger = JSON.parse(fs.readFileSync(ledgerPath, 'utf8'));
   assert.ok(ledger.metrics.some((m) => m.metric_id === 'existing-custom'), 'must preserve unrelated existing metrics');
   const partMetrics = ledger.metrics.filter((m) => m.partition_id === 'primary-theme');
   assert.equal(partMetrics.length, 2);
   assert.equal(partMetrics.reduce((s, m) => s + m.numerator, 0), 5);
+  for (const m of ledger.metrics) {
+    assert.equal(typeof m.percentage, 'number', `ratio metric ${m.metric_id} must materialize numeric percentage`);
+    assert.equal(typeof m.ratio, 'number', `ratio metric ${m.metric_id} must materialize numeric ratio`);
+  }
+  const brandALw = ledger.metrics.find((m) => m.label === 'BrandA × lightweight');
+  assert.equal(brandALw?.percentage, 66.7);
+  assert.equal(brandALw?.ratio, 0.666667);
+
   const validation = validateMetrics(ledger);
   assert.deepEqual(validation.failures, [], `emitted metrics-ledger failed validateMetrics: ${validation.failures.join('; ')}`);
+
+  // Omitting materialized percentage or mismatching ratio MUST fail validateMetrics
+  const missingPctVal = validateMetrics({
+    schema_version: '2.0',
+    metrics: [{
+      metric_id: 'no-pct',
+      kind: 'ratio',
+      label: '缺少物化百分比',
+      numerator: 1,
+      denominator: 3,
+      filter: 'all',
+      generation: 'manual',
+      report_tokens: ['1/3'],
+    }],
+  });
+  assert.ok(
+    missingPctVal.errors.some((e) => e.code === 'metric_percentage_required'),
+    `omitted percentage must fail with metric_percentage_required, got ${JSON.stringify(missingPctVal.errors)}`,
+  );
+  const badRatioVal = validateMetrics({
+    schema_version: '2.0',
+    metrics: [{
+      metric_id: 'bad-ratio',
+      kind: 'ratio',
+      label: '错误比率',
+      numerator: 1,
+      denominator: 3,
+      percentage: 33.3,
+      ratio: 0.5,
+      filter: 'all',
+      generation: 'manual',
+      report_tokens: ['1/3', '33.3%'],
+    }],
+  });
+  assert.ok(
+    badRatioVal.errors.some((e) => e.code === 'metric_ratio_mismatch'),
+    `mismatched ratio must fail with metric_ratio_mismatch, got ${JSON.stringify(badRatioVal.errors)}`,
+  );
 
   // 2. Multi-label coding succeeds without --partition and rejects --partition
   const multiCodedPath = path.join(dir, 'coded-multi.jsonl');
@@ -1165,10 +1217,10 @@ test('ingest supports optional repaired_from: anchors untouched raw origin as so
   assert.equal(records[0].record_id, 'dirty-social__c1');
   assert.equal(records[1].record_id, 'dirty-social__c2');
 
-  // Verify source-index.json honors source-index/3.0.0 without a 4th provenance enum
+  // Verify source-index.json honors source-index/4.0.0 without a 4th provenance enum
   const idxPath = path.join(outDir, 'source-index.json');
   const idx = JSON.parse(fs.readFileSync(idxPath, 'utf8'));
-  assert.equal(idx.contract_version, 'source-index/3.0.0');
+  assert.equal(idx.contract_version, 'source-index/4.0.0');
   assert.equal(idx.sources.length, 1);
 
   const src = idx.sources[0];
@@ -1181,12 +1233,15 @@ test('ingest supports optional repaired_from: anchors untouched raw origin as so
   assert.equal(src.audit_layer.derived_from_sha256, src.origin.sha256, 'derived_from_sha256 must bind untouched raw file');
   assert.equal(src.audit_layer.snapshot_sha256, await sha256File(repairedCleanPath), 'snapshot_sha256 must bind repaired working file');
   assert.ok(src.audit_layer.method.includes(summaryText), 'audit_layer.method must preserve repair summary');
+  assert.equal(src.meta?.repaired_from?.summary, summaryText, 'meta.repaired_from.summary must preserve repair summary');
+  assert.equal(src.meta?.evidence_role, 'consumer_spontaneous', 'passive evidence_role must live under meta');
 
-  const arts = src.audit_layer.analysis_artifacts ?? [];
+  const arts = src.audit_layer.artifacts ?? [];
   const byRole = new Map(arts.map((a) => [a.role, a]));
   assert.equal(byRole.get('repaired_working_file')?.sha256, await sha256File(repairedCleanPath));
   assert.equal(byRole.get('repair_script')?.sha256, await sha256File(repairScriptPath));
   assert.equal(byRole.get('repair_log')?.sha256, await sha256File(repairLogPath));
+  assert.equal(byRole.get('repair_log')?.non_empty, true, 'repair_log artifact must declare non_empty: true');
   for (const a of arts) {
     assert.equal(path.isAbsolute(a.path), false, `artifact path must be relative (public hygiene): ${a.path}`);
   }

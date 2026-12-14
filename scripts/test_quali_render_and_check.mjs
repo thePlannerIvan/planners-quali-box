@@ -1295,9 +1295,9 @@ test('quali check auto-registers verified_analysis on PASS, preserves provenance
   assert.equal(fs.existsSync(manifestPath), true, 'verified-analysis.json must be written on check PASS');
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
   assert.deepEqual(manifest.derived_from_sources, ['nps-open-q2']);
-  const artPaths = manifest.analysis_artifacts.map((a) => (typeof a === 'string' ? a : a.path));
+  const artPaths = (manifest.artifacts ?? []).map((a) => (typeof a === 'string' ? a : a.path));
   for (const expectedArt of ['evidence-index.json', 'claim-ledger.json', 'metrics-ledger.json', 'report.md']) {
-    assert.ok(artPaths.includes(expectedArt), `manifest analysis_artifacts missing ${expectedArt}`);
+    assert.ok(artPaths.includes(expectedArt), `manifest artifacts missing ${expectedArt}`);
   }
 
   // Validate runDir/source-index.json directly via fact-check.mjs ledger validate
@@ -1305,9 +1305,12 @@ test('quali check auto-registers verified_analysis on PASS, preserves provenance
   const valRunIdx = await runFactCheck(['ledger', 'validate', runIdxPath, '--strict-files']);
   assert.equal(valRunIdx.status, 0, `fact-check ledger validate on run source-index failed:\n${valRunIdx.stdout}\n${valRunIdx.stderr}`);
   const runIdxDoc = JSON.parse(fs.readFileSync(runIdxPath, 'utf8'));
+  assert.equal(runIdxDoc.contract_version, 'source-index/4.0.0');
   const vaEntry = runIdxDoc.sources.find((s) => s.audit_layer?.mode === 'verified_analysis');
   assert.ok(vaEntry, 'source-index.json must contain verified_analysis entry');
   assert.equal(vaEntry.provenance, 'verified_derived');
+  assert.ok(Array.isArray(vaEntry.audit_layer.artifacts) && vaEntry.audit_layer.artifacts.length >= 4);
+  assert.equal(vaEntry.meta?.counts?.evidence_entries, 6);
 
   // 2nd run: idempotency check (must NOT fail with verified_analysis_cycle!)
   const chk2 = await runCli(['check', runDir, '--strict-files']);
@@ -1351,6 +1354,42 @@ test('quali check auto-registers verified_analysis on PASS, preserves provenance
   }
   assert.ok(orphans.includes('91'), `fabricated 91 must be flagged as orphan; orphans=${JSON.stringify(orphans)}`);
   assert.ok(orphans.includes('888'), `fabricated 888 must be flagged as orphan; orphans=${JSON.stringify(orphans)}`);
+
+  // Materialized ratio/percentage values in metrics-ledger.json (even for non-terminating 1/3 with fraction-only report_tokens)
+  // are recognized natively by fact-check surface v2 without numerator/denominator division special-casing
+  const ratioDir = path.join(dir, 'ratio-materialization');
+  const { runDir: ratioRunDir } = await createInductiveRun(ratioDir);
+  const ratioMetrics = JSON.parse(fs.readFileSync(path.join(ratioRunDir, 'metrics-ledger.json'), 'utf8'));
+  ratioMetrics.metrics.push({
+    metric_id: 'm-third-aux',
+    kind: 'ratio',
+    label: '三分之一辅助占比',
+    numerator: 1,
+    denominator: 3,
+    ratio: 0.333333,
+    percentage: 33.3,
+    filter: '三分之一子样本',
+    generation: 'quali corpus aggregate',
+    report_tokens: ['1/3'],
+  });
+  fs.writeFileSync(path.join(ratioRunDir, 'metrics-ledger.json'), `${JSON.stringify(ratioMetrics, null, 2)}\n`, 'utf8');
+  assert.equal((await runCli(['render', ratioRunDir])).status, 0);
+  const ratioChk = await runCli(['check', ratioRunDir, '--strict-files']);
+  assert.equal(ratioChk.status, 0, `ratio materialization check failed:\n${ratioChk.stdout}\n${ratioChk.stderr}`);
+  const ratioDownDir = path.join(dir, 'ratio-downstream');
+  fs.mkdirSync(path.join(ratioDownDir, 'raw'), { recursive: true });
+  const ratioDownIdx = path.join(ratioDownDir, 'source-index.json');
+  assert.equal((await runFactCheck(['ledger', 'init', ratioDownIdx, '--source-root', 'raw'])).status, 0);
+  assert.equal((await runFactCheck(['ledger', 'import-analysis', ratioDownIdx, '--from-analysis', ratioRunDir, '--stamp', '--strict-files'])).status, 0);
+  const ratioDraft = path.join(ratioDownDir, 'deck.md');
+  fs.writeFileSync(ratioDraft, '该项占比为 33.3%（约 33%，精确 33.33%），而未核实数据 47% 应被拦下。\n', 'utf8');
+  const ratioSurf = await runFactCheck(['surface', ratioDraft, '--source-index', ratioDownIdx]);
+  assert.equal(ratioSurf.status, 0, `ratio surface failed:\n${ratioSurf.stdout}\n${ratioSurf.stderr}`);
+  const ratioOrphans = (JSON.parse(ratioSurf.stdout).unmatched_in_sources ?? []).map((u) => u.surface);
+  for (const okPct of ['33.3', '33', '33.33']) {
+    assert.equal(ratioOrphans.includes(okPct), false, `materialized ratio percentage ${okPct}% must match natively without division special-case; orphans=${JSON.stringify(ratioOrphans)}`);
+  }
+  assert.ok(ratioOrphans.includes('47'), `unbacked 47% must still be flagged as orphan; orphans=${JSON.stringify(ratioOrphans)}`);
 });
 
 // ---------------------------------------------------------------------------
@@ -1474,14 +1513,14 @@ test('quali check verifies repaired_from lineage end-to-end (including handoff &
     `expected repaired_working_file_hash_mismatch, got ${rDriftWorking.stdout}`,
   );
 
-  // 9. Hand-edited & re-stamped source-index.json dropping repair_log from analysis_artifacts -> MUST block
+  // 9. Hand-edited & re-stamped source-index.json dropping repair_log from audit_layer.artifacts -> MUST block
   restoreClean();
   const droppedLogDoc = JSON.parse(cleanIdxText);
   const rawEntry1 = droppedLogDoc.sources.find((s) => s.source_id === 'nps-open-q2');
-  rawEntry1.audit_layer.analysis_artifacts = rawEntry1.audit_layer.analysis_artifacts.filter((a) => a.role !== 'repair_log');
+  rawEntry1.audit_layer.artifacts = rawEntry1.audit_layer.artifacts.filter((a) => a.role !== 'repair_log');
   droppedLogDoc.index_sha256 = null;
   fs.writeFileSync(idxPath, `${JSON.stringify(droppedLogDoc, null, 2)}\n`, 'utf8');
-  assert.equal((await runFactCheck(['ledger', 'stamp', idxPath])).status, 0);
+  assert.equal((await runFactCheck(['ledger', 'validate', idxPath, '--stamp'])).status, 0);
   const rDroppedLog = await runCli(['check', runDir, '--no-register-handoff']);
   assert.equal(rDroppedLog.status, 1);
   assert.ok(
@@ -1501,7 +1540,7 @@ test('quali check verifies repaired_from lineage end-to-end (including handoff &
   rawEntry2.coverage.impact_if_incomplete = '破坏回源血统';
   excludedDoc.index_sha256 = null;
   fs.writeFileSync(idxPath, `${JSON.stringify(excludedDoc, null, 2)}\n`, 'utf8');
-  assert.equal((await runFactCheck(['ledger', 'stamp', idxPath])).status, 0);
+  assert.equal((await runFactCheck(['ledger', 'validate', idxPath, '--stamp'])).status, 0);
   const rExcludedRaw = await runCli(['check', runDir, '--no-register-handoff']);
   assert.equal(rExcludedRaw.status, 1);
   assert.ok(
@@ -1515,14 +1554,14 @@ test('quali check verifies repaired_from lineage end-to-end (including handoff &
   dupExcludedDoc.sources.push({
     source_id: 'dirty-raw-excluded-copy',
     origin: { path: 'raw/nps_open_dirty.csv', sha256: null },
-    kind: 'corpus',
     provenance: 'source',
     audit_layer: { mode: 'normalized_corpus', path: null, sha256: null, derived_from_sha256: null, snapshot_sha256: null, method: 'excluded', anchor_marks: null },
-    coverage: { status: 'excluded', read_scope: null, reason: '脏数据已另存清洗稿', impact_if_incomplete: '原件被排除', counts: null },
+    coverage: { status: 'excluded', read_scope: null, reason: '脏数据已另存清洗稿', impact_if_incomplete: '原件被排除' },
+    meta: { kind: 'corpus' },
   });
   dupExcludedDoc.index_sha256 = null;
   fs.writeFileSync(idxPath, `${JSON.stringify(dupExcludedDoc, null, 2)}\n`, 'utf8');
-  assert.equal((await runFactCheck(['ledger', 'stamp', idxPath])).status, 0);
+  assert.equal((await runFactCheck(['ledger', 'validate', idxPath, '--stamp'])).status, 0);
   const rDupExcluded = await runCli(['check', runDir, '--no-register-handoff']);
   assert.equal(rDupExcluded.status, 1);
   assert.ok(
@@ -1537,7 +1576,7 @@ test('quali check verifies repaired_from lineage end-to-end (including handoff &
   badProvDoc.sources.find((s) => s.source_id === 'nps-open-q2').provenance = 'unverified_summary';
   badProvDoc.index_sha256 = null;
   fs.writeFileSync(idxPath, `${JSON.stringify(badProvDoc, null, 2)}\n`, 'utf8');
-  assert.equal((await runFactCheck(['ledger', 'stamp', idxPath])).status, 0);
+  assert.equal((await runFactCheck(['ledger', 'validate', idxPath, '--stamp'])).status, 0);
   const rBadProv = await runCli(['check', runDir, '--no-register-handoff']);
   assert.equal(rBadProv.status, 1);
   assert.ok(
@@ -1557,7 +1596,7 @@ test('quali check verifies repaired_from lineage end-to-end (including handoff &
   rawEntry3.coverage.impact_if_incomplete = '破坏回源血统';
   unreadDoc.index_sha256 = null;
   fs.writeFileSync(idxPath, `${JSON.stringify(unreadDoc, null, 2)}\n`, 'utf8');
-  assert.equal((await runFactCheck(['ledger', 'stamp', idxPath])).status, 0);
+  assert.equal((await runFactCheck(['ledger', 'validate', idxPath, '--stamp'])).status, 0);
   const rUnreadRaw = await runCli(['check', runDir, '--no-register-handoff']);
   assert.equal(rUnreadRaw.status, 1);
   assert.ok(
@@ -1565,18 +1604,21 @@ test('quali check verifies repaired_from lineage end-to-end (including handoff &
     `expected repaired_origin_skipped_coverage for unread, got ${rUnreadRaw.stdout}`,
   );
 
-  // 14. Empty repair-log.md even if hash matches -> MUST block repaired_log_empty
+  // 14. Empty repair-log.md even if hash matches -> MUST block BOTH fact-check artifact_empty (non_empty: true) AND quali repaired_log_empty
   restoreClean();
   fs.writeFileSync(repairedPaths.repairLogPath, '   \n', 'utf8');
   const { createHash } = await import('node:crypto');
+  const { computeIndexSha256 } = await import('./lib/json-hash.mjs');
   const emptyLogSha = createHash('sha256').update(fs.readFileSync(repairedPaths.repairLogPath)).digest('hex');
   const emptyLogDoc = JSON.parse(cleanIdxText);
   emptyLogDoc.sources = emptyLogDoc.sources.filter((s) => s.audit_layer?.mode !== 'verified_analysis');
   emptyLogDoc.sources.find((s) => s.source_id === 'nps-open-q2')
-    .audit_layer.analysis_artifacts.find((a) => a.role === 'repair_log').sha256 = emptyLogSha;
-  emptyLogDoc.index_sha256 = null;
+    .audit_layer.artifacts.find((a) => a.role === 'repair_log').sha256 = emptyLogSha;
+  emptyLogDoc.index_sha256 = computeIndexSha256(emptyLogDoc);
   fs.writeFileSync(idxPath, `${JSON.stringify(emptyLogDoc, null, 2)}\n`, 'utf8');
-  assert.equal((await runFactCheck(['ledger', 'stamp', idxPath])).status, 0);
+  const fcEmptyVal = await runFactCheck(['ledger', 'validate', idxPath, '--strict-files']);
+  assert.equal(fcEmptyVal.status, 1, 'fact-check must reject empty repair_log via non_empty: true');
+  assert.ok(JSON.parse(fcEmptyVal.stdout).errors.some((e) => e.code === 'artifact_empty'));
   const rEmptyLog = await runCli(['check', runDir, '--no-register-handoff']);
   assert.equal(rEmptyLog.status, 1);
   assert.ok(
@@ -1632,8 +1674,8 @@ test('quali render and check prioritize immutable analysis-dataset.jsonl (regist
   assert.equal(chkAJson.valid, true);
   assert.equal(chkAJson.dataset_snapshot?.kind, 'analysis-dataset');
   const manifestA = JSON.parse(fs.readFileSync(path.join(runA, 'verified-analysis.json'), 'utf8'));
-  const dsArtA = manifestA.analysis_artifacts.find((a) => a.role === 'analysis_dataset');
-  assert.ok(dsArtA && dsArtA.path === 'analysis-dataset.jsonl', `verified-analysis.json must register analysis_dataset artifact: ${JSON.stringify(manifestA.analysis_artifacts)}`);
+  const dsArtA = (manifestA.artifacts ?? []).find((a) => a.role === 'analysis_dataset');
+  assert.ok(dsArtA && dsArtA.path === 'analysis-dataset.jsonl', `verified-analysis.json must register analysis_dataset artifact: ${JSON.stringify(manifestA.artifacts)}`);
 
   // Negative: Mutating an origin column inside analysis-dataset.jsonl MUST fail both render and check
   const mutatedA = structuredClone(analysisDatasetA);
@@ -1682,7 +1724,7 @@ test('quali render and check prioritize immutable analysis-dataset.jsonl (regist
   assert.equal(chkBJson.valid, true);
   assert.equal(chkBJson.dataset_snapshot?.kind, 'coded-corpus');
   const manifestB = JSON.parse(fs.readFileSync(path.join(runB, 'verified-analysis.json'), 'utf8'));
-  const dsArtB = manifestB.analysis_artifacts.find((a) => a.role === 'coded_corpus');
+  const dsArtB = (manifestB.artifacts ?? []).find((a) => a.role === 'coded_corpus');
   assert.ok(dsArtB && dsArtB.path === 'coded-corpus.jsonl', 'legacy coded-corpus.jsonl must continue registering coded_corpus artifact');
 
   // Case C: Renaming handoff-id (or method) after modifying & re-rendering report must prune stale self-handoff entry without self-locking

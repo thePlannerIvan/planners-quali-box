@@ -59,7 +59,7 @@ function rmDir(dir) {
 /**
  * Scaffold a realistic upstream `planners-quanti-box` verified_analysis run directory
  * (raw CSV + analysis-results.json + optional plan.json + analysis-report.md +
- *  verified-analysis.json + stamped source-index/3.0.0) and import it via real
+ *  verified-analysis.json + stamped source-index/4.0.0) and import it via real
  * `planners-fact-check ledger import-analysis` into a downstream target source-index.json.
  */
 async function scaffoldUpstreamQuantiRun(baseDir, {
@@ -225,16 +225,17 @@ async function scaffoldUpstreamQuantiRun(baseDir, {
   assert.equal(initRes.status, 0, `quanti ledger init failed: ${initRes.stderr}`);
 
   const regRaw = await invokeFactCheck([
-    'ledger', 'register', siPath,
-    '--id', 'raw-notes',
-    '--path', 'raw_notes.csv',
-    '--kind', 'workbook',
-    '--role', '原始社媒笔记表',
-    '--provenance', rawProvenance,
-    '--mode', 'source_file',
-    '--coverage', 'full',
-    '--stamp', '--strict-files',
-  ]);
+    'ledger', 'register', siPath, '--json-stdin', '--stamp', '--strict-files',
+  ], {
+    stdin: JSON.stringify({
+      source_id: 'raw-notes',
+      origin: { path: 'raw_notes.csv' },
+      provenance: rawProvenance,
+      coverage: { status: 'full', read_scope: null, reason: null, impact_if_incomplete: null },
+      audit_layer: { mode: 'source_file' },
+      meta: { kind: 'workbook', role: '原始社媒笔记表' },
+    }),
+  });
   assert.equal(regRaw.status, 0, `quanti ledger register raw failed: ${regRaw.stderr}`);
 
   const artifacts = [
@@ -252,28 +253,32 @@ async function scaffoldUpstreamQuantiRun(baseDir, {
     report_path: 'analysis-report.md',
     kind: 'document',
     role: '小红书笔记分层定量基准（已验证定量分析）',
-    method: 'planners-quanti-box/v3',
+    method: 'planners-quanti-box/v4',
     source_index: 'source-index.json',
     derived_from_sources: ['raw-notes'],
-    analysis_artifacts: artifacts,
+    artifacts,
   };
   fs.writeFileSync(manifestPath, `${JSON.stringify(manifestDoc, null, 2)}\n`, 'utf8');
 
   const handoffProv = rawProvenance === 'unverified_summary' ? 'unverified_summary' : 'verified_derived';
   const regHandoff = await invokeFactCheck([
-    'ledger', 'register', siPath,
-    '--id', sourceId,
-    '--path', 'analysis-report.md',
-    '--kind', 'document',
-    '--role', manifestDoc.role,
-    '--provenance', handoffProv,
-    '--mode', 'verified_analysis',
-    '--audit-path', 'verified-analysis.json',
-    '--audit-method', 'planners-quanti-box/v3',
-    '--analysis-artifacts', JSON.stringify(artifacts),
-    '--derived-from-sources', JSON.stringify(['raw-notes']),
-    '--stamp', '--strict-files',
-  ]);
+    'ledger', 'register', siPath, '--json-stdin', '--stamp', '--strict-files',
+  ], {
+    stdin: JSON.stringify({
+      source_id: sourceId,
+      origin: { path: 'analysis-report.md' },
+      provenance: handoffProv,
+      coverage: { status: 'full', read_scope: null, reason: null, impact_if_incomplete: null },
+      audit_layer: {
+        mode: 'verified_analysis',
+        path: 'verified-analysis.json',
+        method: 'planners-quanti-box/v4',
+        artifacts,
+        derived_from_sources: ['raw-notes'],
+      },
+      meta: { kind: 'document', role: manifestDoc.role },
+    }),
+  });
   assert.equal(regHandoff.status, 0, `quanti ledger register verified_analysis failed: ${regHandoff.stderr}`);
 
   return { quantiDir, sourceId, siPath, manifestPath, resultsPath, reportMdPath };
@@ -393,16 +398,17 @@ test('Slice 2: quanti-metrics blocks unknown/skipped/non-quanti sources, missing
   const qualiSiPath = path.join(qualiDir, 'source-index.json');
   assert.equal((await invokeFactCheck(['ledger', 'init', qualiSiPath, '--source-root', '.'])).status, 0);
   assert.equal((await invokeFactCheck([
-    'ledger', 'register', qualiSiPath,
-    '--id', 'raw-comments',
-    '--path', 'comments.csv',
-    '--kind', 'corpus',
-    '--role', '定性评论原始表',
-    '--provenance', 'source',
-    '--mode', 'source_file',
-    '--coverage', 'full',
-    '--stamp', '--strict-files',
-  ])).status, 0);
+    'ledger', 'register', qualiSiPath, '--json-stdin', '--stamp', '--strict-files',
+  ], {
+    stdin: JSON.stringify({
+      source_id: 'raw-comments',
+      origin: { path: 'comments.csv' },
+      provenance: 'source',
+      coverage: { status: 'full', read_scope: null, reason: null, impact_if_incomplete: null },
+      audit_layer: { mode: 'source_file' },
+      meta: { kind: 'corpus', role: '定性评论原始表' },
+    }),
+  })).status, 0);
   assert.equal((await invokeFactCheck([
     'ledger', 'import-analysis', qualiSiPath,
     '--from-analysis', upstream.quantiDir,
@@ -521,7 +527,7 @@ test('Slice 2: quanti-metrics blocks unknown/skipped/non-quanti sources, missing
   const unpinnedSiPath = path.join(qualiDir, 'source-index-unpinned.json');
   const unpinnedDoc = JSON.parse(fs.readFileSync(qualiSiPath, 'utf8'));
   const unpinEntry = unpinnedDoc.sources.find((s) => s.source_id === 'quanti-clean-src');
-  for (const a of unpinEntry.audit_layer.analysis_artifacts) a.sha256 = null;
+  for (const a of unpinEntry.audit_layer.artifacts) a.sha256 = null;
   unpinEntry.audit_layer.path = null;
   unpinEntry.audit_layer.sha256 = null;
   fs.writeFileSync(unpinnedSiPath, JSON.stringify(unpinnedDoc, null, 2));
@@ -530,11 +536,11 @@ test('Slice 2: quanti-metrics blocks unknown/skipped/non-quanti sources, missing
   });
   assert.ok(rUnpinned.errors.some((e) => e.code === 'upstream_metric_hash_mismatch'));
 
-  // 2k. Unsafe absolute path in analysis_artifacts MUST fail upstream_metric_integrity_error
+  // 2k. Unsafe absolute path in audit_layer.artifacts MUST fail upstream_metric_integrity_error
   const absPathSi = path.join(qualiDir, 'source-index-abspath.json');
   const absDoc = JSON.parse(fs.readFileSync(qualiSiPath, 'utf8'));
   const absEntry = absDoc.sources.find((s) => s.source_id === 'quanti-clean-src');
-  absEntry.audit_layer.analysis_artifacts[0].path = upstream.resultsPath;
+  absEntry.audit_layer.artifacts[0].path = upstream.resultsPath;
   fs.writeFileSync(absPathSi, JSON.stringify(absDoc, null, 2));
   const rAbsPath = resolveUpstreamMetricRefs(absPathSi, {
     upstream_metric_refs: [{ source_id: 'quanti-clean-src', result_id: 'top_5pct_n' }],
@@ -569,36 +575,35 @@ test('Slice 2: quanti-metrics blocks unknown/skipped/non-quanti sources, missing
     report_path: 'analysis-report.md',
     kind: 'document',
     role: 'esc',
-    method: 'planners-quanti-box/v3',
+    method: 'planners-quanti-box/v4',
     source_index: 'source-index.json',
     derived_from_sources: ['raw'],
-    analysis_artifacts: [
+    artifacts: [
       { role: 'analysis_results', path: '../outside-results.json', sha256: sha256File(outsideResults) },
     ],
   });
   fs.writeFileSync(escManifest, escManifestContent, 'utf8');
   const escSiPath = path.join(qualiDir, 'source-index-esc.json');
   fs.writeFileSync(escSiPath, JSON.stringify({
-    contract_version: 'source-index/3.0.0',
+    contract_version: 'source-index/4.0.0',
     source_root: '.',
     index_sha256: null,
     sources: [{
       source_id: 'quanti-esc-src',
       origin: { path: 'comments.csv', sha256: sha256File(rawQualiFile), bytes: fs.statSync(rawQualiFile).size },
-      kind: 'document',
-      role: 'esc',
       provenance: 'verified_derived',
       coverage: { status: 'full' },
       audit_layer: {
         mode: 'verified_analysis',
         path: '../quanti-esc/verified-analysis.json',
         sha256: sha256File(escManifest),
-        analysis_artifacts: [
+        artifacts: [
           { role: 'analysis_results', path: '../outside-results.json', sha256: sha256File(outsideResults) },
         ],
         derived_from_sources: ['raw'],
         upstream_provenance: ['source'],
       },
+      meta: { kind: 'document', role: 'esc' },
     }],
     blind_spots: [],
   }, null, 2));
@@ -1155,7 +1160,7 @@ test('Slice 4: render emits 上游定量基准指标溯源 appendix table (HTML 
   assert.equal((await runQuali(['check', noRefs.runDir, '--no-register-handoff'])).status, 0);
 });
 
-test('Slice 5a: edge guards — Quali verified_analysis without analysis_results, unread/excluded source, legacy 2.1.0 vs 3.0.0 provenance gate, and negative delta metric', async (t) => {
+test('Slice 5a: edge guards — Quali verified_analysis without analysis_results, unread/excluded source, strict 4.0.0 provenance gate (retiring 2.1.0/3.0.0), and negative delta metric', async (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'quali-qmetrics-s5a-'));
   t.after(() => rmDir(tmp));
   const { resolveUpstreamMetricRefs } = await import('./lib/quanti-metrics.mjs');
@@ -1174,10 +1179,10 @@ test('Slice 5a: edge guards — Quali verified_analysis without analysis_results
     report_path: 'report.md',
     kind: 'document',
     role: '前置定性分析',
-    method: 'planners-quali-box/v3:inductive-thematic',
+    method: 'planners-quali-box/v4:inductive-thematic',
     source_index: 'source-index.json',
     derived_from_sources: ['raw'],
-    analysis_artifacts: [
+    artifacts: [
       { role: 'evidence_index', path: 'evidence-index.json', sha256: sha256File(evFile) },
       { role: 'report_markdown', path: 'report.md', sha256: sha256File(repFile) },
     ],
@@ -1198,82 +1203,78 @@ test('Slice 5a: edge guards — Quali verified_analysis without analysis_results
   });
 
   fs.writeFileSync(edgeSiPath, JSON.stringify({
-    contract_version: 'source-index/3.0.0',
+    contract_version: 'source-index/4.0.0',
     source_root: '.',
     index_sha256: null,
     sources: [
       {
         source_id: 'quali-prev-run',
         origin: { path: 'quali-up/report.md', sha256: sha256File(repFile), bytes: fs.statSync(repFile).size },
-        kind: 'document',
-        role: '前置定性分析',
         provenance: 'verified_derived',
         coverage: { status: 'full' },
         audit_layer: {
           mode: 'verified_analysis',
           path: 'quali-up/verified-analysis.json',
           sha256: sha256File(manFile),
-          analysis_artifacts: [
+          artifacts: [
             { role: 'evidence_index', path: 'quali-up/evidence-index.json', sha256: sha256File(evFile) },
             { role: 'report_markdown', path: 'quali-up/report.md', sha256: sha256File(repFile) },
           ],
           derived_from_sources: ['raw'],
           upstream_provenance: ['source'],
         },
+        meta: { kind: 'document', role: '前置定性分析' },
       },
       {
         source_id: 'quanti-unread',
         origin: { path: 'quanti-delta/analysis-report.md', sha256: null },
-        kind: 'document',
-        role: '未读定量来源',
         provenance: 'verified_derived',
         coverage: { status: 'unread', reason: '暂未纳入', impact_if_incomplete: '暂缺基准' },
         audit_layer: {
           mode: 'verified_analysis',
           path: 'quanti-delta/verified-analysis.json',
           sha256: sha256File(upstreamQ.manifestPath),
-          analysis_artifacts: [
+          artifacts: [
             { role: 'analysis_results', path: 'quanti-delta/analysis-results.json', sha256: sha256File(upstreamQ.resultsPath) },
           ],
           derived_from_sources: ['raw-notes'],
           upstream_provenance: ['source'],
         },
+        meta: { kind: 'document', role: '未读定量来源' },
       },
       {
-        source_id: 'quanti-deprecated-3-0',
+        source_id: 'quanti-deprecated-4-0',
         origin: { path: 'quanti-delta/analysis-report.md', sha256: sha256File(upstreamQ.reportMdPath), bytes: fs.statSync(upstreamQ.reportMdPath).size },
-        kind: 'document',
-        role: '错误使用旧枚举的 3.0.0 来源',
         provenance: 'primary',
         coverage: { status: 'full' },
         audit_layer: {
           mode: 'verified_analysis',
           path: 'quanti-delta/verified-analysis.json',
           sha256: sha256File(upstreamQ.manifestPath),
-          analysis_artifacts: [
+          artifacts: [
             { role: 'analysis_results', path: 'quanti-delta/analysis-results.json', sha256: sha256File(upstreamQ.resultsPath) },
           ],
           derived_from_sources: ['raw-notes'],
           upstream_provenance: ['source'],
         },
+        meta: { kind: 'document', role: '错误使用旧枚举的 4.0.0 来源' },
       },
       {
         source_id: 'quanti-delta-src',
         origin: { path: 'quanti-delta/analysis-report.md', sha256: sha256File(upstreamQ.reportMdPath), bytes: fs.statSync(upstreamQ.reportMdPath).size },
-        kind: 'document',
-        role: '负向变化率定量基准',
         provenance: 'verified_derived',
         coverage: { status: 'full' },
         audit_layer: {
           mode: 'verified_analysis',
           path: 'quanti-delta/verified-analysis.json',
           sha256: sha256File(upstreamQ.manifestPath),
-          analysis_artifacts: [
+          artifacts: [
             { role: 'analysis_results', path: 'quanti-delta/analysis-results.json', sha256: sha256File(upstreamQ.resultsPath) },
           ],
           derived_from_sources: ['raw-notes'],
           upstream_provenance: ['source'],
         },
+        meta: { kind: 'document', role: '负向变化率定量基准' },
       },
     ],
     blind_spots: [],
@@ -1291,7 +1292,7 @@ test('Slice 5a: edge guards — Quali verified_analysis without analysis_results
   );
   assert.ok(
     resolveUpstreamMetricRefs(edgeSiPath, {
-      upstream_metric_refs: [{ source_id: 'quanti-deprecated-3-0', result_id: 'nps_delta_rate' }],
+      upstream_metric_refs: [{ source_id: 'quanti-deprecated-4-0', result_id: 'nps_delta_rate' }],
     }).errors.some((e) => e.code === 'upstream_metric_unverified_summary'),
   );
 
@@ -1304,7 +1305,7 @@ test('Slice 5a: edge guards — Quali verified_analysis without analysis_results
   assert.ok(rNeg.registeredTokens.has('4.2%'));
   assert.ok(rNeg.registeredTokens.has('0.042'));
 
-  // Legacy source-index/2.1.0 read-compat: primary -> verified_derived (allowed), summary -> unverified_summary (blocked)
+  // Legacy source-index/2.1.0 and source-index/3.0.0 ledgers MUST be strictly rejected under v4.0 (2.1.0 mapping retired)
   const legacySiPath = path.join(tmp, 'legacy-210-source-index.json');
   fs.writeFileSync(legacySiPath, JSON.stringify({
     contract_version: 'source-index/2.1.0',
@@ -1314,15 +1315,13 @@ test('Slice 5a: edge guards — Quali verified_analysis without analysis_results
       {
         source_id: 'legacy-primary',
         origin: { path: 'quanti-delta/analysis-report.md', sha256: sha256File(upstreamQ.reportMdPath), bytes: fs.statSync(upstreamQ.reportMdPath).size },
-        kind: 'document',
-        role: 'legacy primary',
         provenance: 'primary',
         coverage: { status: 'full' },
         audit_layer: {
           mode: 'verified_analysis',
           path: 'quanti-delta/verified-analysis.json',
           sha256: sha256File(upstreamQ.manifestPath),
-          analysis_artifacts: [
+          artifacts: [
             { role: 'analysis_results', path: 'quanti-delta/analysis-results.json', sha256: sha256File(upstreamQ.resultsPath) },
           ],
           derived_from_sources: ['raw-notes'],
@@ -1332,15 +1331,13 @@ test('Slice 5a: edge guards — Quali verified_analysis without analysis_results
       {
         source_id: 'legacy-summary',
         origin: { path: 'quanti-delta/analysis-report.md', sha256: sha256File(upstreamQ.reportMdPath), bytes: fs.statSync(upstreamQ.reportMdPath).size },
-        kind: 'document',
-        role: 'legacy summary',
         provenance: 'summary',
         coverage: { status: 'full' },
         audit_layer: {
           mode: 'verified_analysis',
           path: 'quanti-delta/verified-analysis.json',
           sha256: sha256File(upstreamQ.manifestPath),
-          analysis_artifacts: [
+          artifacts: [
             { role: 'analysis_results', path: 'quanti-delta/analysis-results.json', sha256: sha256File(upstreamQ.resultsPath) },
           ],
           derived_from_sources: ['raw-notes'],
@@ -1351,16 +1348,15 @@ test('Slice 5a: edge guards — Quali verified_analysis without analysis_results
     blind_spots: [],
   }, null, 2));
 
-  const rLegOk = resolveUpstreamMetricRefs(legacySiPath, {
+  const rLegPrimary = resolveUpstreamMetricRefs(legacySiPath, {
     upstream_metric_refs: [{ source_id: 'legacy-primary', result_id: 'nps_delta_rate' }],
   });
-  assert.deepEqual(rLegOk.errors, []);
-  assert.equal(rLegOk.resolved[0].provenance, 'verified_derived');
+  assert.ok(rLegPrimary.errors.length > 0, 'legacy 2.1.0 primary MUST be rejected under source-index/4.0.0');
 
-  const rLegBad = resolveUpstreamMetricRefs(legacySiPath, {
+  const rLegSummary = resolveUpstreamMetricRefs(legacySiPath, {
     upstream_metric_refs: [{ source_id: 'legacy-summary', result_id: 'nps_delta_rate' }],
   });
-  assert.ok(rLegBad.errors.some((e) => e.code === 'upstream_metric_unverified_summary'));
+  assert.ok(rLegSummary.errors.length > 0, 'legacy 2.1.0 summary MUST be rejected under source-index/4.0.0');
 });
 
 test('Slice 5c: diamond-graph shared upstream ledger & nested same-ledger verified_analysis lineage walk catch unverified_summary and missing refs', async (t) => {
@@ -1371,7 +1367,7 @@ test('Slice 5c: diamond-graph shared upstream ledger & nested same-ledger verifi
 
   const writeStampedIndex = (dir, doc) => {
     fs.mkdirSync(dir, { recursive: true });
-    const full = { contract_version: 'source-index/3.0.0', source_root: '.', blind_spots: [], ...doc, index_sha256: null };
+    const full = { contract_version: 'source-index/4.0.0', source_root: '.', blind_spots: [], ...doc, index_sha256: null };
     full.index_sha256 = computeIndexSha256(full);
     const p = path.join(dir, 'source-index.json');
     fs.writeFileSync(p, JSON.stringify(full, null, 2), 'utf8');
@@ -1398,10 +1394,10 @@ test('Slice 5c: diamond-graph shared upstream ledger & nested same-ledger verifi
     report_path: 'analysis-report.md',
     kind: 'document',
     role: 'diamond bench',
-    method: 'planners-quanti-box/v3',
+    method: 'planners-quanti-box/v4',
     source_index: 'source-index.json',
     derived_from_sources: ['branch-a', 'branch-b'],
-    analysis_artifacts: [
+    artifacts: [
       { role: 'analysis_results', path: 'analysis-results.json', sha256: sha256File(resultsFile) },
       { role: 'report_markdown', path: 'analysis-report.md', sha256: sha256File(reportFile) },
     ],
@@ -1419,20 +1415,18 @@ test('Slice 5c: diamond-graph shared upstream ledger & nested same-ledger verifi
       {
         source_id: 'good_raw',
         origin: { path: 'good.csv', sha256: sha256File(goodFile), bytes: fs.statSync(goodFile).size },
-        kind: 'workbook',
-        role: 'good raw',
         provenance: 'source',
         coverage: { status: 'full' },
         audit_layer: { mode: 'source_file' },
+        meta: { kind: 'workbook', role: 'good raw' },
       },
       {
         source_id: 'bad_summary',
         origin: { path: 'bad.md', sha256: sha256File(badFile), bytes: fs.statSync(badFile).size },
-        kind: 'document',
-        role: 'unverified summary',
         provenance: 'unverified_summary',
         coverage: { status: 'full' },
         audit_layer: { mode: 'source_file' },
+        meta: { kind: 'document', role: 'unverified summary' },
       },
     ],
   });
@@ -1442,8 +1436,6 @@ test('Slice 5c: diamond-graph shared upstream ledger & nested same-ledger verifi
     sources: [{
       source_id: 'va-a',
       origin: { path: '../quanti-target/analysis-report.md', sha256: sha256File(reportFile), bytes: fs.statSync(reportFile).size },
-      kind: 'document',
-      role: 'branch A',
       provenance: 'verified_derived',
       coverage: { status: 'full' },
       audit_layer: {
@@ -1454,6 +1446,7 @@ test('Slice 5c: diamond-graph shared upstream ledger & nested same-ledger verifi
         upstream_provenance: ['source'],
         upstream_source_index: { path: '../shared-ledger/source-index.json', index_sha256: sharedIdx.sha256 },
       },
+      meta: { kind: 'document', role: 'branch A' },
     }],
   });
 
@@ -1462,8 +1455,6 @@ test('Slice 5c: diamond-graph shared upstream ledger & nested same-ledger verifi
     sources: [{
       source_id: 'va-b',
       origin: { path: '../quanti-target/analysis-report.md', sha256: sha256File(reportFile), bytes: fs.statSync(reportFile).size },
-      kind: 'document',
-      role: 'branch B (laundered)',
       provenance: 'verified_derived',
       coverage: { status: 'full' },
       audit_layer: {
@@ -1474,6 +1465,7 @@ test('Slice 5c: diamond-graph shared upstream ledger & nested same-ledger verifi
         upstream_provenance: ['source'],
         upstream_source_index: { path: '../shared-ledger/source-index.json', index_sha256: sharedIdx.sha256 },
       },
+      meta: { kind: 'document', role: 'branch B (laundered)' },
     }],
   });
 
@@ -1483,8 +1475,6 @@ test('Slice 5c: diamond-graph shared upstream ledger & nested same-ledger verifi
       {
         source_id: 'branch-a',
         origin: { path: '../quanti-target/analysis-report.md', sha256: sha256File(reportFile), bytes: fs.statSync(reportFile).size },
-        kind: 'document',
-        role: 'mid A',
         provenance: 'verified_derived',
         coverage: { status: 'full' },
         audit_layer: {
@@ -1495,12 +1485,11 @@ test('Slice 5c: diamond-graph shared upstream ledger & nested same-ledger verifi
           upstream_provenance: ['source'],
           upstream_source_index: { path: '../branch-a/source-index.json', index_sha256: branchAIdx.sha256 },
         },
+        meta: { kind: 'document', role: 'mid A' },
       },
       {
         source_id: 'branch-b',
         origin: { path: '../quanti-target/analysis-report.md', sha256: sha256File(reportFile), bytes: fs.statSync(reportFile).size },
-        kind: 'document',
-        role: 'mid B',
         provenance: 'verified_derived',
         coverage: { status: 'full' },
         audit_layer: {
@@ -1511,6 +1500,7 @@ test('Slice 5c: diamond-graph shared upstream ledger & nested same-ledger verifi
           upstream_provenance: ['source'],
           upstream_source_index: { path: '../branch-b/source-index.json', index_sha256: branchBIdx.sha256 },
         },
+        meta: { kind: 'document', role: 'mid B' },
       },
     ],
   });
@@ -1520,21 +1510,20 @@ test('Slice 5c: diamond-graph shared upstream ledger & nested same-ledger verifi
     sources: [{
       source_id: 'quanti-diamond',
       origin: { path: '../quanti-target/analysis-report.md', sha256: sha256File(reportFile), bytes: fs.statSync(reportFile).size },
-      kind: 'document',
-      role: 'diamond root',
       provenance: 'verified_derived',
       coverage: { status: 'full' },
       audit_layer: {
         mode: 'verified_analysis',
         path: '../quanti-target/verified-analysis.json',
         sha256: sha256File(manifestFile),
-        analysis_artifacts: [
+        artifacts: [
           { role: 'analysis_results', path: '../quanti-target/analysis-results.json', sha256: sha256File(resultsFile) },
         ],
         derived_from_sources: ['branch-a', 'branch-b'],
         upstream_provenance: ['source'],
         upstream_source_index: { path: '../mid-ledger/source-index.json', index_sha256: midIdx.sha256 },
       },
+      meta: { kind: 'document', role: 'diamond root' },
     }],
   });
 
@@ -1553,17 +1542,14 @@ test('Slice 5c: diamond-graph shared upstream ledger & nested same-ledger verifi
       {
         source_id: 'local-raw-summary',
         origin: { path: '../shared-ledger/bad.md', sha256: sha256File(badFile), bytes: fs.statSync(badFile).size },
-        kind: 'document',
-        role: 'local summary',
         provenance: 'unverified_summary',
         coverage: { status: 'full' },
         audit_layer: { mode: 'source_file' },
+        meta: { kind: 'document', role: 'local summary' },
       },
       {
         source_id: 'local-inner-va',
         origin: { path: '../quanti-target/analysis-report.md', sha256: sha256File(reportFile), bytes: fs.statSync(reportFile).size },
-        kind: 'document',
-        role: 'same-ledger verified analysis (laundered)',
         provenance: 'verified_derived',
         coverage: { status: 'full' },
         audit_layer: {
@@ -1573,12 +1559,11 @@ test('Slice 5c: diamond-graph shared upstream ledger & nested same-ledger verifi
           derived_from_sources: ['local-raw-summary'],
           upstream_provenance: ['source'],
         },
+        meta: { kind: 'document', role: 'same-ledger verified analysis (laundered)' },
       },
       {
         source_id: 'local-broken-va',
         origin: { path: '../quanti-target/analysis-report.md', sha256: sha256File(reportFile), bytes: fs.statSync(reportFile).size },
-        kind: 'document',
-        role: 'same-ledger verified analysis with missing ref',
         provenance: 'verified_derived',
         coverage: { status: 'full' },
         audit_layer: {
@@ -1588,6 +1573,7 @@ test('Slice 5c: diamond-graph shared upstream ledger & nested same-ledger verifi
           derived_from_sources: ['nonexistent-local-src'],
           upstream_provenance: ['source'],
         },
+        meta: { kind: 'document', role: 'same-ledger verified analysis with missing ref' },
       },
     ],
   });
@@ -1598,40 +1584,38 @@ test('Slice 5c: diamond-graph shared upstream ledger & nested same-ledger verifi
       {
         source_id: 'quanti-local-launder',
         origin: { path: '../quanti-target/analysis-report.md', sha256: sha256File(reportFile), bytes: fs.statSync(reportFile).size },
-        kind: 'document',
-        role: 'imports local-inner-va',
         provenance: 'verified_derived',
         coverage: { status: 'full' },
         audit_layer: {
           mode: 'verified_analysis',
           path: '../quanti-target/verified-analysis.json',
           sha256: sha256File(manifestFile),
-          analysis_artifacts: [
+          artifacts: [
             { role: 'analysis_results', path: '../quanti-target/analysis-results.json', sha256: sha256File(resultsFile) },
           ],
           derived_from_sources: ['local-inner-va'],
           upstream_provenance: ['source'],
           upstream_source_index: { path: '../local-nested/source-index.json', index_sha256: localNestedIdx.sha256 },
         },
+        meta: { kind: 'document', role: 'imports local-inner-va' },
       },
       {
         source_id: 'quanti-local-broken',
         origin: { path: '../quanti-target/analysis-report.md', sha256: sha256File(reportFile), bytes: fs.statSync(reportFile).size },
-        kind: 'document',
-        role: 'imports local-broken-va',
         provenance: 'verified_derived',
         coverage: { status: 'full' },
         audit_layer: {
           mode: 'verified_analysis',
           path: '../quanti-target/verified-analysis.json',
           sha256: sha256File(manifestFile),
-          analysis_artifacts: [
+          artifacts: [
             { role: 'analysis_results', path: '../quanti-target/analysis-results.json', sha256: sha256File(resultsFile) },
           ],
           derived_from_sources: ['local-broken-va'],
           upstream_provenance: ['source'],
           upstream_source_index: { path: '../local-nested/source-index.json', index_sha256: localNestedIdx.sha256 },
         },
+        meta: { kind: 'document', role: 'imports local-broken-va' },
       },
     ],
   });
@@ -1658,8 +1642,6 @@ test('Slice 5c: diamond-graph shared upstream ledger & nested same-ledger verifi
     sources: [{
       source_id: 'missing-nested-va',
       origin: { path: '../quanti-target/analysis-report.md', sha256: sha256File(reportFile), bytes: fs.statSync(reportFile).size },
-      kind: 'document',
-      role: 'points to deleted nested ledger',
       provenance: 'verified_derived',
       coverage: { status: 'full' },
       audit_layer: {
@@ -1670,6 +1652,7 @@ test('Slice 5c: diamond-graph shared upstream ledger & nested same-ledger verifi
         upstream_provenance: ['source'],
         upstream_source_index: { path: '../does-not-exist/source-index.json', index_sha256: 'b'.repeat(64) },
       },
+      meta: { kind: 'document', role: 'points to deleted nested ledger' },
     }],
   });
   const missingUpQualiDir = path.join(tmp, 'quali-missing-up');
@@ -1677,21 +1660,20 @@ test('Slice 5c: diamond-graph shared upstream ledger & nested same-ledger verifi
     sources: [{
       source_id: 'quanti-missing-nested-up',
       origin: { path: '../quanti-target/analysis-report.md', sha256: sha256File(reportFile), bytes: fs.statSync(reportFile).size },
-      kind: 'document',
-      role: 'imports missing-nested-va',
       provenance: 'verified_derived',
       coverage: { status: 'full' },
       audit_layer: {
         mode: 'verified_analysis',
         path: '../quanti-target/verified-analysis.json',
         sha256: sha256File(manifestFile),
-        analysis_artifacts: [
+        artifacts: [
           { role: 'analysis_results', path: '../quanti-target/analysis-results.json', sha256: sha256File(resultsFile) },
         ],
         derived_from_sources: ['missing-nested-va'],
         upstream_provenance: ['source'],
         upstream_source_index: { path: '../missing-up-nested/source-index.json', index_sha256: missingUpIdx.sha256 },
       },
+      meta: { kind: 'document', role: 'imports missing-nested-va' },
     }],
   });
   const rMissingUp = resolveUpstreamMetricRefs(missingUpSi.path, {

@@ -130,8 +130,8 @@ test('quali-box ingest produces identical source-index.json and stdout under ESM
 
     const siA = JSON.parse(fs.readFileSync(path.join(runA.workDir, 'source-index.json'), 'utf8'));
     const siB = JSON.parse(fs.readFileSync(path.join(runB.workDir, 'source-index.json'), 'utf8'));
-    assert.equal(siA.contract_version, 'source-index/3.0.0');
-    assert.equal(siB.contract_version, 'source-index/3.0.0');
+    assert.equal(siA.contract_version, 'source-index/4.0.0');
+    assert.equal(siB.contract_version, 'source-index/4.0.0');
     assert.equal(siA.sources.length, siB.sources.length);
     assert.equal(siA.sources[0].origin.sha256, siB.sources[0].origin.sha256);
     assert.equal(siA.sources[0].audit_layer.sha256, siB.sources[0].audit_layer.sha256);
@@ -319,8 +319,9 @@ test('quali-box corpus search hoists regex compilation outside per-record loop w
   }
 });
 
-test('quali-box ingest registers repaired_from analysis_artifacts natively in a single atomic register-batch call without post-batch re-stamp backdoor', async () => {
+test('quali-box ingest registers repaired_from audit_layer.artifacts natively in a single atomic ledger register --json-stdin call without post-batch re-stamp backdoor', async () => {
   const { getFactCheckStats, invokeFactCheck, resetFactCheckStats } = await import('./lib/fact-check-client.mjs');
+  const { validateRepairedLineageInSourceIndex } = await import('./lib/repaired-lineage.mjs');
   const tmp = makeTempDir('quali-repaired-native-');
   const origForce = process.env.PLANNERS_FORCE_CLI;
   try {
@@ -363,23 +364,27 @@ test('quali-box ingest registers repaired_from analysis_artifacts natively in a 
     assert.deepEqual(
       stats,
       { esm: 2, cli: 0 },
-      `repaired_from ingest must invoke fact-check exactly twice (init + atomic register-batch --stamp) with zero post-batch overwrite/re-stamp, got ${JSON.stringify(stats)}`,
+      `repaired_from ingest must invoke fact-check exactly twice (init + atomic register --json-stdin --stamp) with zero post-batch overwrite/re-stamp, got ${JSON.stringify(stats)}`,
     );
 
     const siPath = path.join(outDir, 'source-index.json');
     const valClean = await invokeFactCheck(['ledger', 'validate', siPath, '--strict-files']);
     assert.equal(valClean.status, 0, `fact-check validate failed on native repaired_from entry: ${valClean.stdout}`);
 
-    // Re-registering notes via fact-check ledger register must preserve repaired_from analysis_artifacts
     const siDoc = JSON.parse(fs.readFileSync(siPath, 'utf8'));
+    assert.equal(siDoc.contract_version, 'source-index/4.0.0');
     const entry = siDoc.sources[0];
-    assert.equal(entry.audit_layer.analysis_artifacts.length, 3);
+    assert.equal(entry.audit_layer.artifacts.length, 3);
+    assert.equal(entry.audit_layer.artifacts.find((a) => a.role === 'repair_log')?.non_empty, true);
+    assert.equal(entry.meta?.repaired_from?.summary, '去重拼接表头');
 
-    // Tampering with repair-log.md is caught directly by fact-check ledger validate --strict-files
+    // Tampering with repair-log.md is caught generically by fact-check (artifact_hash_mismatch) AND specifically by repaired-lineage (repaired_log_hash_mismatch)
     fs.appendFileSync(logPath, '\n- tampered\n', 'utf8');
     const valTampered = await invokeFactCheck(['ledger', 'validate', siPath, '--strict-files']);
     assert.notEqual(valTampered.status, 0, 'fact-check validate --strict-files must reject tampered repair-log.md');
-    assert.ok(valTampered.json?.errors?.some((e) => e.code === 'repaired_log_hash_mismatch'));
+    assert.ok(valTampered.json?.errors?.some((e) => e.code === 'artifact_hash_mismatch'));
+    const repTampered = validateRepairedLineageInSourceIndex(siDoc, siPath);
+    assert.ok(repTampered.errors.some((e) => e.code === 'repaired_log_hash_mismatch'));
   } finally {
     if (origForce === undefined) delete process.env.PLANNERS_FORCE_CLI;
     else process.env.PLANNERS_FORCE_CLI = origForce;

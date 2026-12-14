@@ -619,11 +619,11 @@ export function validateEvidenceAndClaims(evidence, ledger, { corpusById = null,
     if (claim?.status === 'approved') {
       const supportEntries = supportIds.map((id) => evidenceById.get(id)).filter(Boolean);
 
-      // 1. Hard-block provenance: "unverified_summary" (or legacy 2.1.0 "summary") backing an approved claim
+      // 1. Hard-block provenance: "unverified_summary" backing an approved claim
       if (sourceById) {
         for (const ev of supportEntries) {
           const src = sourceById.get(ev.source_id);
-          if (src?.provenance === 'unverified_summary' || src?.provenance === 'summary') {
+          if (src?.provenance === 'unverified_summary') {
             errors.push({
               code: 'summary_source_backing_approved_claim',
               message: `${at} 为 approved 主张，但支持证据 ${ev.evidence_id} 来自 provenance="${src.provenance}" 来源 (${ev.source_id})；无原件摘要禁止作为正式结论依据`,
@@ -791,12 +791,24 @@ export function validateMetrics(value) {
         } else if (metric.numerator < -1e-9 || metric.numerator > metric.denominator + Math.max(1e-9, Math.abs(metric.denominator) * 1e-9)) {
           errors.push({ code: 'metric_numerator_out_of_range', message: `${at} numerator (${metric.numerator}) 必须位于 0 与 denominator (${metric.denominator}) 之间` });
         } else {
-          const exactPct = (metric.numerator / metric.denominator) * 100;
-          if (metric.percentage !== undefined) {
-            if (typeof metric.percentage !== 'number' || !Number.isFinite(metric.percentage) || Math.abs(metric.percentage - exactPct) > 0.15 + 1e-9) {
+          const exactRatio = metric.numerator / metric.denominator;
+          const exactPct = exactRatio * 100;
+          if (metric.percentage === undefined || metric.percentage === null) {
+            errors.push({
+              code: 'metric_percentage_required',
+              message: `${at} ratio 指标必须显式物化 percentage 字段（期望 ${exactPct.toFixed(1)}），供下游 fact-check surface 原生核验`,
+            });
+          } else if (typeof metric.percentage !== 'number' || !Number.isFinite(metric.percentage) || Math.abs(metric.percentage - exactPct) > 0.15 + 1e-9) {
+            errors.push({
+              code: 'metric_percentage_mismatch',
+              message: `${at} percentage=${metric.percentage} 与 ${metric.numerator}/${metric.denominator} 精确值 ${exactPct.toFixed(2)}% 偏差超过 0.15%`,
+            });
+          }
+          if (metric.ratio !== undefined && metric.ratio !== null) {
+            if (typeof metric.ratio !== 'number' || !Number.isFinite(metric.ratio) || Math.abs(metric.ratio - exactRatio) > 0.0015 + 1e-9) {
               errors.push({
-                code: 'metric_percentage_mismatch',
-                message: `${at} percentage=${metric.percentage} 与 ${metric.numerator}/${metric.denominator} 精确值 ${exactPct.toFixed(2)}% 偏差超过 0.15%`,
+                code: 'metric_ratio_mismatch',
+                message: `${at} ratio=${metric.ratio} 与 ${metric.numerator}/${metric.denominator} 精确值 ${exactRatio.toFixed(6)} 偏差超过 0.0015`,
               });
             }
           }

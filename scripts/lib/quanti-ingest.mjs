@@ -52,7 +52,13 @@ function collectUpstreamProvenances(startIndexPath, startSourceIds) {
     } catch (err) {
       cliFail(`上游 source-index.json 解析失败 (${absIdx})：${err.message}`, 1);
     }
-    const contractVersion = doc?.contract_version ?? CURRENT_SOURCE_INDEX_VERSION;
+    if (doc?.contract_version !== CURRENT_SOURCE_INDEX_VERSION) {
+      cliFail(
+        `unsupported_contract_version: 上游 source-index.json 契约版本为 ${JSON.stringify(doc?.contract_version ?? null)}，仅支持 ${CURRENT_SOURCE_INDEX_VERSION}`,
+        1,
+      );
+    }
+    const contractVersion = doc.contract_version;
     const byId = new Map((doc.sources ?? []).map((s) => [s.source_id, s]));
     const idxDir = path.dirname(realIdx);
 
@@ -246,8 +252,9 @@ function resolveQuantiHandoffBundle(quantiRunArg) {
   if (!Array.isArray(manifest.derived_from_sources) || manifest.derived_from_sources.length === 0) {
     cliFail(`上游 verified-analysis.json 缺少非空 derived_from_sources：${absManifest}`, 1);
   }
-  if (!Array.isArray(manifest.analysis_artifacts) || manifest.analysis_artifacts.length === 0) {
-    cliFail(`上游 verified-analysis.json 缺少非空 analysis_artifacts：${absManifest}`, 1);
+  const manifestArtifacts = Array.isArray(manifest.artifacts) ? manifest.artifacts : null;
+  if (!manifestArtifacts || manifestArtifacts.length === 0) {
+    cliFail(`上游 verified-analysis.json 缺少非空 artifacts：${absManifest}`, 1);
   }
   const { absPath: absUpSourceIndex } = resolveContainedArtifact(quantiDir, canonQuantiDir, manifest.source_index, 'source_index');
   if (isBlank(manifest.report_path)) {
@@ -255,15 +262,15 @@ function resolveQuantiHandoffBundle(quantiRunArg) {
   }
   resolveContainedArtifact(quantiDir, canonQuantiDir, manifest.report_path, 'report_path');
 
-  // Verify every declared analysis_artifact is contained within quantiDir and matches its pinned SHA-256
+  // Verify every declared artifact is contained within quantiDir and matches its pinned SHA-256
   let datasetArtifact = null;
   let datasetResolved = null;
-  for (let i = 0; i < manifest.analysis_artifacts.length; i += 1) {
-    const art = manifest.analysis_artifacts[i];
+  for (let i = 0; i < manifestArtifacts.length; i += 1) {
+    const art = manifestArtifacts[i];
     if (!art || typeof art !== 'object' || isBlank(art.path)) {
-      cliFail(`上游 verified-analysis.json 的 analysis_artifacts[${i}] 缺少有效 path`, 1);
+      cliFail(`上游 verified-analysis.json 的 artifacts[${i}] 缺少有效 path`, 1);
     }
-    const label = art.role || `analysis_artifacts[${i}]`;
+    const label = art.role || `artifacts[${i}]`;
     const resolved = resolveContainedArtifact(quantiDir, canonQuantiDir, art.path, label);
     const diskSha = sha256File(resolved.canonPath);
     if (art.sha256 !== undefined && art.sha256 !== null) {
@@ -529,8 +536,7 @@ export async function runIngestFromQuantiAnalysis(parsed, { quantiRunArg, output
     cliFail(`上游分析底表的文本列 "${effectiveTextField}" 在命中记录中全部为空（0/${normalized.length} 条非空文本），拒绝生成空语料`, 1);
   }
 
-  // Write normalized-corpus.jsonl & source-index.json via planners-fact-check
-  const cwd = process.cwd();
+  // Write normalized-corpus.jsonl & source-index.json via planners-fact-check (source-index/4.0.0)
   fs.mkdirSync(outputDir, { recursive: true });
   const corpusFile = path.join(outputDir, 'normalized-corpus.jsonl');
   const corpusContent = `${normalized.map((item) => JSON.stringify(item)).join('\n')}\n`;
@@ -538,7 +544,7 @@ export async function runIngestFromQuantiAnalysis(parsed, { quantiRunArg, output
   const corpusSha256 = sha256(Buffer.from(corpusContent, 'utf8'));
 
   const indexPath = path.join(outputDir, 'source-index.json');
-  const relSourceRoot = toPosixRelative(outputDir, cwd);
+  const relSourceRoot = toPosixRelative(outputDir, bundle.quantiDir);
 
   await runFactCheckLedger(factCheckCli, ['init', indexPath, '--source-root', relSourceRoot]);
 
@@ -572,27 +578,29 @@ export async function runIngestFromQuantiAnalysis(parsed, { quantiRunArg, output
     ? (cliImpact ?? `本轮定性分析仅覆盖满足 ${whereExpr} 的 ${matchedCount}/${totalCount} 条子集记录，结论不得外推至被排除的 ${excludedCount}/${totalCount} 条上游定量记录`)
     : null;
 
-  importedEntry.coverage.counts = {
-    logical_records: matchedCount,
-    upstream_total_records: totalCount,
-    excluded_records: excludedCount,
-    empty_text: emptyText,
+  const updatedCoverage = {
+    status: isSliced ? 'partial' : (importedEntry.coverage?.status ?? 'full'),
+    read_scope: isSliced ? sliceReadScope : (importedEntry.coverage?.read_scope ?? null),
+    reason: isSliced ? sliceReason : (importedEntry.coverage?.reason ?? null),
+    impact_if_incomplete: isSliced ? sliceImpact : (importedEntry.coverage?.impact_if_incomplete ?? null),
   };
-  if (isSliced) {
-    importedEntry.coverage.status = 'partial';
-    importedEntry.coverage.read_scope = sliceReadScope;
-    importedEntry.coverage.reason = sliceReason;
-    importedEntry.coverage.impact_if_incomplete = sliceImpact;
-  }
-  if (cliRole !== undefined && cliRole.trim().toLowerCase() !== 'unassigned') {
-    importedEntry.evidence_role = cliRole.trim();
-  }
-  importedEntry.anchors = [
-    { kind: 'corpus-lines', value: `1-${normalized.length}`, note: '本上游定量分析底表在 normalized-corpus.jsonl 中的逻辑记录行区间' },
-    { kind: 'analysis-dataset', value: toPosixRelative(outputDir, bundle.canonDatasetPath), note: `上游定量分析底表（${matchedCount}/${totalCount} 条）` },
-  ];
-  idxDoc.index_sha256 = null;
-  fs.writeFileSync(indexPath, `${JSON.stringify(idxDoc, null, 2)}\n`, 'utf8');
+
+  const updatedMeta = {
+    ...(importedEntry.meta && typeof importedEntry.meta === 'object' ? importedEntry.meta : {}),
+    counts: {
+      logical_records: matchedCount,
+      upstream_total_records: totalCount,
+      excluded_records: excludedCount,
+      empty_text: emptyText,
+    },
+    ...(cliRole !== undefined && cliRole.trim().toLowerCase() !== 'unassigned'
+      ? { evidence_role: cliRole.trim() }
+      : {}),
+    anchors: [
+      { kind: 'corpus-lines', value: `1-${normalized.length}`, note: '本上游定量分析底表在 normalized-corpus.jsonl 中的逻辑记录行区间' },
+      { kind: 'analysis-dataset', value: toPosixRelative(outputDir, bundle.canonDatasetPath), note: `上游定量分析底表（${matchedCount}/${totalCount} 条）` },
+    ],
+  };
 
   const exploratorySet = new Set(bundle.exploratoryColumns);
   const exploratoryHitMap = new Map();
@@ -636,14 +644,14 @@ export async function runIngestFromQuantiAnalysis(parsed, { quantiRunArg, output
     .map((h) => h.column);
 
   const addedBlindSpots = [];
+  const blindSpotsToRegister = [];
   if (isSliced) {
-    await runFactCheckLedger(factCheckCli, [
-      'blind-spot', indexPath,
-      '--source-id', bundle.sourceId,
-      '--gap-scope', sliceGapScope,
-      '--reason', sliceReason,
-      '--impact', sliceImpact,
-    ]);
+    blindSpotsToRegister.push({
+      source_id: bundle.sourceId,
+      gap_scope: sliceGapScope,
+      reason: sliceReason,
+      impact: sliceImpact,
+    });
     addedBlindSpots.push('slice');
   }
   if (exploratorySegmentHits.length > 0) {
@@ -661,18 +669,29 @@ export async function runIngestFromQuantiAnalysis(parsed, { quantiRunArg, output
       : exploratoryActiveColumns.length > 0
         ? `基于探索性定量分群/映射列 [${exploratoryActiveColumns.join(', ')}] 执行的切片、分组或字段映射定性结论仅具探索性参考价值，未经重新校准不得外推为确证分群结论`
         : `本轮语料 raw_meta 继承了上游未通过行级复核的探索性衍生列 [${exploratoryInheritedColumns.join(', ')}]；后续若基于这些列开展检索、分组或跨箱解释，须显式限定为探索性结论且不得当作确证真值`;
-    await runFactCheckLedger(factCheckCli, [
-      'blind-spot', indexPath,
-      '--source-id', bundle.sourceId,
-      '--gap-scope', `exploratory_upstream_segment: ${hitCols.join(', ')} (${hitDesc})`,
-      '--reason', `上游定量分析底表的衍生列 [${hitCols.join(', ')}] 已被标记为 exploratory_columns（未通过行级抽样复核门槛或已降级为探索性标签；${usageNoteParts.join('；')}）`,
-      '--impact', impactText,
-    ]);
+    blindSpotsToRegister.push({
+      source_id: bundle.sourceId,
+      gap_scope: `exploratory_upstream_segment: ${hitCols.join(', ')} (${hitDesc})`,
+      reason: `上游定量分析底表的衍生列 [${hitCols.join(', ')}] 已被标记为 exploratory_columns（未通过行级抽样复核门槛或已降级为探索性标签；${usageNoteParts.join('；')}）`,
+      impact: impactText,
+    });
     addedBlindSpots.push('exploratory_upstream_segment');
   }
 
-  const stampArgs = ['stamp', indexPath, ...(strictFiles ? ['--strict-files'] : [])];
-  await runFactCheckLedger(factCheckCli, stampArgs);
+  const canonicalEntry = {
+    source_id: importedEntry.source_id,
+    origin: { path: importedEntry.origin.path },
+    provenance: importedEntry.provenance,
+    coverage: updatedCoverage,
+    audit_layer: importedEntry.audit_layer,
+    meta: updatedMeta,
+    ...(blindSpotsToRegister.length > 0 ? { blind_spots: blindSpotsToRegister } : {}),
+  };
+  await runFactCheckLedger(
+    factCheckCli,
+    ['register', indexPath, '--json-stdin', '--stamp', ...(strictFiles ? ['--strict-files'] : [])],
+    { input: JSON.stringify(canonicalEntry) },
+  );
 
   const finalIndex = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
 
@@ -692,7 +711,7 @@ export async function runIngestFromQuantiAnalysis(parsed, { quantiRunArg, output
         dataset_id: bundle.sourceId,
         path: bundle.datasetPath,
         format: 'jsonl',
-        coverage_status: importedEntry.coverage.status,
+        coverage_status: updatedCoverage.status,
         skipped_disk_read: false,
         logical_records: matchedCount,
         upstream_total_records: totalCount,
@@ -711,7 +730,7 @@ export async function runIngestFromQuantiAnalysis(parsed, { quantiRunArg, output
         upstream_total_records: totalCount,
         matched_records: matchedCount,
         excluded_records: excludedCount,
-        coverage_status: importedEntry.coverage.status,
+        coverage_status: updatedCoverage.status,
         ...(isSliced ? { read_scope: sliceReadScope, gap_scope: sliceGapScope } : {}),
         where: wherePredicates,
         where_expression: whereExpr,

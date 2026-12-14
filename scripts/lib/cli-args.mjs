@@ -13,7 +13,7 @@
  * 纪律：
  * - 显式声明 booleans / values / multiValues 表：布尔选项永不吞掉紧跟其后的位置参数；
  * - 未知选项、布尔选项带 =value、值选项缺值均立即抛出 CliExit(2)；
- * - 支持 --flag=value（含以 -- 开头的值）、-- 分隔符、全路径 --help / -h，并显式拒收已退役的 --scope。
+ * - 支持 --flag=value（含以 -- 开头的值）、-- 分隔符、全路径 --help / -h，以及由调用方声明的 deprecatedFlags 迁移提示。
  */
 
 export class CliExit extends Error {
@@ -29,7 +29,21 @@ export function cliFail(message, code = 2) {
   throw new CliExit(code, { stderr: message });
 }
 
-export function parseStrictArgs(argv, { booleans = [], values = [], multiValues = [], aliases = {} } = {}) {
+function lookupDeprecatedFlag(deprecatedFlags, rawKey) {
+  if (!deprecatedFlags) return undefined;
+  if (deprecatedFlags instanceof Map) {
+    return deprecatedFlags.has(rawKey) ? deprecatedFlags.get(rawKey) : undefined;
+  }
+  if (typeof deprecatedFlags === 'object' && Object.prototype.hasOwnProperty.call(deprecatedFlags, rawKey)) {
+    return deprecatedFlags[rawKey];
+  }
+  return undefined;
+}
+
+export function parseStrictArgs(
+  argv,
+  { booleans = [], values = [], multiValues = [], aliases = {}, deprecatedFlags = {} } = {},
+) {
   const boolSet = new Set(booleans);
   const valSet = new Set(values);
   const multiSet = new Set(multiValues);
@@ -92,8 +106,10 @@ export function parseStrictArgs(argv, { booleans = [], values = [], multiValues 
       continue;
     }
 
-    if (rawKey === '--scope' || rawKey === '--coverage-scope') {
-      cliFail(`选项 ${rawKey} 已退役；请明确区分 --read-scope（已读范围）与 --gap-scope（未读缺口）`);
+    const deprecatedHint = lookupDeprecatedFlag(deprecatedFlags, rawKey);
+    if (deprecatedHint !== undefined) {
+      const guidance = typeof deprecatedHint === 'string' ? deprecatedHint.trim() : '';
+      cliFail(guidance ? `选项 ${rawKey} 已退役；${guidance}` : `选项 ${rawKey} 已退役`);
     }
     cliFail(`未知参数：${rawKey}（使用 --help 查看支持的选项）`);
   }
