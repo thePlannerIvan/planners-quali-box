@@ -1,11 +1,11 @@
-# Planners Quali Box
+# <img src="assets/planners-quali-box.svg" width="32" height="32" alt="" /> Planners Quali Box
 
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-2563eb)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D20-339933)](https://nodejs.org)
 
 **把海量访谈、评论、社媒笔记和开放题，变成有原话可回查、有反例可对质的研究洞察与离线 HTML 报告。**
 
-> 作者：阿祖不看 TVC（小红书同名）· [demyth.info](https://demyth.info) · [Lawyif@163.com](mailto:Lawyif@163.com)
+> [Planner’s Desk](https://demyth.info/skills/) · 作者：阿祖不看 TVC（小红书同名）· [demyth.info](https://demyth.info) · [Lawyif@163.com](mailto:Lawyif@163.com)
 
 ---
 

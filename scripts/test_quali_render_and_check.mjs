@@ -511,6 +511,11 @@ test('quali render compiles single-source report.md and offline report.html with
 
   const md = fs.readFileSync(path.join(runDir, 'report.md'), 'utf8');
   const html = fs.readFileSync(path.join(runDir, 'report.html'), 'utf8');
+  const icon = html.match(/<link rel="icon"[^>]*href="data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)"/);
+  assert.ok(icon, 'offline report must embed its tab icon');
+  const iconSvg = Buffer.from(icon[1], 'base64').toString();
+  assert.match(iconSvg, /prefers-color-scheme:\s*dark/);
+  assert.match(iconSvg, /<circle\b/);
 
   // Offline & watermark & artifact-version checks
   assert.ok(html.includes(CANONICAL_WATERMARK), 'report.html must contain canonical watermark');
