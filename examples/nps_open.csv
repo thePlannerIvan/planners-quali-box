@@ -1,0 +1,6 @@
+id,author,role,thread,segment,time,body,note
+r1,用户甲,survey_open_ended,th-1,贬损者,2026-03-01,自动续费前完全没有弹窗提醒，扣款后找客服还要等3天，但产品核心同步功能确实好用,NPS-Q2
+r2,用户乙,survey_open_ended,th-2,贬损者,2026-03-02,价格涨了却没有提前通知老用户，续费提示藏在邮箱垃圾箱里很劝退,NPS-Q2
+r3,用户丙,survey_open_ended,th-3,推荐者,2026-03-03,年付前两天收到了短信提醒，续费流程很清楚，是我用过最省心的工具,NPS-Q2
+r4,用户丁,survey_open_ended,th-4,贬损者,2026-03-04,移动端离线编辑经常同步冲突，导出PDF偶尔排版错位，反馈后也没人回,NPS-Q2
+r5,用户戊,survey_open_ended,th-5,中立者,2026-03-05,基础功能够用，但是移动端离线编辑还是会丢草稿,NPS-Q2
