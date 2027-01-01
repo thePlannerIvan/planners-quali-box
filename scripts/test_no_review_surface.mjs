@@ -7,7 +7,7 @@
  *    内嵌审阅面契约（`review-surface` / `writeSurface`）、自起审阅服务器（`review-host.mjs` /
  *    `serve-review.mjs` / `createServer` / `.listen`）及静态确认表单/收件反馈文件；
  *  - 明确放行：成品静态 `report.html` 的 `<meta name="artifact-version">` 版本锚点，以及文档中
- *    关于交付后可选用外部 `open-artifact` 空间批注并回写 `report-spec.json` 重编译的规程说明；
+ *    关于交付后可选用外部 `planners-annotate` 空间批注并回写 `report-spec.json` 重编译的规程说明；
  *  - 沙箱清洁：报告外壳与脚本已彻底移除 `localStorage` / `sessionStorage`，确保零沙箱软提示。
  *
  * 跑法：node scripts/test_no_review_surface.mjs

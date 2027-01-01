@@ -125,7 +125,9 @@
 2. **执行`单源编译（Single-source render）`**：运行 `node "<Q>/scripts/quali.mjs" render <run-dir>`，一次生成内容同源的 `report.md`（100% 全量展开）与瑞士纸白离线单文件 `report.html`（含纸白首屏、桌面左侧轻量常驻目录、对应主方法的`方法专用结构图`、合并主张卡与 `<details>` 渐进折叠区、`<meta name="artifact-version">` 与防遮挡署名水印；`upstream_metric_refs` 溯源表渲染规则见 [references/06-script-routing.md](06-script-routing.md)）。
 3. **通过`门禁（Gate）`并登记交接**：运行 `node "<Q>/scripts/quali.mjs" check <run-dir>`（源文件就地存在时推荐加 `--strict-files`），一次性校验来源台账与 `repaired_from` 哈希、底表原始列不可变、非 `unverified_summary` 支撑、逐字回溯、独立来源、反证、指标复算与 `upstream_metric_refs` 隔离核验（反向全扫 `unregistered_report_number`，放行四位分子比例）及双格式确定性重编闭环；退出码 `0` 时自动写出 `verified-analysis.json`（优先挂链 `analysis-dataset.jsonl`）并登记至 `source-index.json` 的`可继承的分析结果（verified_analysis）`（上游全为合格来源时签发 `verified_derived`）。如有报错，修正源清单或 `report-spec.json` 后重跑 `render` → `check`。
 4. **单次无头 Chromium 视觉自检**：运行 `node "<Q>/scripts/quali.mjs" visual-smoke <run-dir>/report.html <run-dir>/visual-smoke`，校验 1440×900 纸白首屏（见一句核心答案与 ≥3 条短结论）、左侧轻量纸白目录零遮挡且可点击跳转、`<details>` 默认折叠且点击展开、署名水印与正文/页脚零重叠、方法主图清晰无裁切、390px 移动端目录折叠且零横向溢出、打印 PDF 清洁及零控制台错误；目检生成截图，发现异常即修正源数据再复核。
-5. **打开交付与交付后`网页批注（Artifact Annotation）`返修**：全部检查通过后在本地浏览器直接打开 `report.html`。若用户交付后按需通过外部 `planners-review-core`（`open-artifact`）提交网页批注修改，回写 `report-spec.json`（或上游清单）后重新运行 `render` → `check` → `visual-smoke`，保持 Markdown 与 HTML 永久同源。
+5. **打开交付与交付后`网页批注（Artifact Annotation）`返修**：全部检查通过后在本地浏览器直接打开 `report.html`。若用户交付后按需通过外部 `planners-annotate`提交网页批注修改，回写 `report-spec.json`（或上游清单）后重新运行 `render` → `check` → `visual-smoke`，保持 Markdown 与 HTML 永久同源。
+
+用户主动请求批注时，在 `planners-annotate` 目录运行 `node scripts/annotate.mjs --entry <报告.html> --json`，按其指引打开副本。缺少组件时提示 `npx skills add thePlannerIvan/planners-annotate` 和 `npx skills add thePlannerIvan/planners-review-core`。分析和静态阅读均无需安装。
 
 ### 阶段 6：交付边界与学习沉淀
 

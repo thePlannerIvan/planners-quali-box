@@ -55,7 +55,7 @@ function runCheckStaticDocs() {
   assert.match(skillText, /## 执行路线（Playbook）/, 'SKILL.md must contain Playbook section');
   assert.match(skillText, /Mid-stream resumption|中途重入/, 'SKILL.md must document Mid-stream resumption');
   assert.match(skillText, /GLOSSARY\.md/, 'SKILL.md must link to GLOSSARY.md');
-  assert.match(skillText, /open-artifact/, 'SKILL.md must document optional post-delivery open-artifact write-back to report-spec.json');
+  assert.match(skillText, /planners-annotate/, 'SKILL.md must document optional post-delivery planners-annotate write-back to report-spec.json');
   assert.match(skillText, /分析底表（Analysis Dataset）/, 'SKILL.md must align with GLOSSARY term 分析底表（Analysis Dataset）');
   assert.match(skillText, /修复溯源（Repaired Lineage）/, 'SKILL.md must align with GLOSSARY term 修复溯源（Repaired Lineage）');
   assert.match(skillText, /聚类审计编码（Cluster-Audited Coding）/, 'SKILL.md must align with GLOSSARY term 聚类审计编码（Cluster-Audited Coding）');

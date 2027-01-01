@@ -36,7 +36,7 @@ description: 定性分析工具箱，面向社媒评论、访谈、开放题与�
 - **从原始材料起步** → 执行步骤 1（轻量`数据体检`与纯对话`方案确认（Plan Sign-off）`），获真实确认后再推进后续步骤。
 - **承接上游 `planners-quanti-box` 已验证分析（`Quanti → Quali` 解释性深挖或往返钻取）** → 先在步骤 1 对齐目标分群与主方法，步骤 2 改以 `quali.mjs ingest --from-quanti-analysis <quanti-dir> <out-dir>`（按需配 `--where` 切片）原样继承 `record_id`、定量衍生列与盲区，成稿引用定量基准数字时声明 `upstream_metric_refs`（契约见 [references/06-script-routing.md](references/06-script-routing.md) 与 [references/stages.md](references/stages.md)）。
 - **已有规范化语料或`分析底表（Analysis Dataset）`（`analysis-dataset.jsonl`）** → 跳过重复入库，直接从 `corpus` 检索/编码/聚合或步骤 3 续接。
-- **已有 `report-spec.json` 需增改，或交付后收到外部 `open-artifact` `网页批注（Artifact Annotation）`** → 回写 `report-spec.json`（或上游清单），重跑 `render` → `check` → `visual-smoke`，保持 MD 与 HTML 绝对同源。
+- **已有 `report-spec.json` 需增改，或交付后收到外部 `planners-annotate` `网页批注（Artifact Annotation）`** → 回写 `report-spec.json`（或上游清单），重跑 `render` → `check` → `visual-smoke`，保持 MD 与 HTML 绝对同源。
 
 ### 四步执行主线（详规见 [references/stages.md](references/stages.md)）
 

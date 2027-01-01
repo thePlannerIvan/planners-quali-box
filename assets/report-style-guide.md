@@ -39,7 +39,7 @@
 
 - **左侧轻量纸白目录（Sticky Left TOC Rail）**：桌面端（`>= 1120px`）左侧常驻纸白编号目录，滚动高亮 `2px` `#AE3A28` 左侧指示条且与主栏零遮挡；移动端（`390px`）自动收拢为顶部轻开关（`.nav-toggle`）且零横向溢出；纯内存状态、零浏览器存储调用（通过 `test_no_review_surface.mjs` 0 软提示检查）。
 - **防遮挡署名水印**：全库统一署名水印（`阿祖不看 TVC · demyth.info`）预留安全版边与底部留白（超宽桌面锚定右侧纯白安全边距，窄桌面/移动/打印落位页脚下方独立安全带），与任何正文、卡片、图表与页脚均零重叠。
-- **打印与批注**：`@media print` 自动隐藏目录与顶部开关、保留水印并防止卡片拆页；头部内置 `<meta name="artifact-version">` 兼容交付后可选 `open-artifact` 网页批注。
+- **打印与批注**：`@media print` 自动隐藏目录与顶部开关、保留水印并防止卡片拆页；头部内置 `<meta name="artifact-version">` 兼容交付后可选 `planners-annotate` 网页批注。
 - **无头 Chromium 视觉验收**：运行 `node "<Q>/scripts/quali.mjs" visual-smoke report.html <out-dir>` 自动完成桌面 1440×900 首屏、纸白首屏与目录校验、水印零重叠检测、`<details>` 折叠与展开检测、方法主图裁切/压盖检测、移动 390px 与打印 PDF 自检。
 
 ## 六、观察性短题与可扫读表达规范
